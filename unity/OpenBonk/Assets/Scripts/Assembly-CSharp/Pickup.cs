@@ -126,13 +126,20 @@ public class Pickup : MonoBehaviour
 
 	private void Update()
 	{
-		if (animateRotation) transform.rotation = Quaternion.Euler(0f, transform.eulerAngles.y + Time.deltaTime * floatRotationSpeed, 0f);
-		if (animatePosition) transform.position = startPosition + Vector3.up * (Mathf.PingPong((Time.time + floatRandomOffset) * floatSpeed, 2f * floatOffset) - floatOffset * 0.5f);
-		if (!pickedUp || target == null) return;
-		transform.position += (target.position - transform.position).normalized * MyTime.deltaTime * speed;
-		bool fast = MyTime.timeScale > 10f;
-		float desiredSpeed = fast ? 150f : 50f;
-		if (speed < desiredSpeed - 1f) speed = Mathf.Lerp(speed, desiredSpeed, (fast ? 4f : 2.5f) * MyTime.deltaTime);
+		if (animateRotation) transform.Rotate(0f, Time.deltaTime * floatRotationSpeed, 0f, Space.World);
+		if (pickedUp && target != null)
+		{
+			Vector3 pos = transform.position;
+			float myDt = MyTime.deltaTime;
+			transform.position = pos + (target.position - pos).normalized * (myDt * speed);
+			bool fast = MyTime.timeScale > 10f;
+			float desiredSpeed = fast ? 150f : 50f;
+			if (speed < desiredSpeed - 1f) speed = Mathf.Lerp(speed, desiredSpeed, (fast ? 4f : 2.5f) * myDt);
+		}
+		else if (animatePosition)
+		{
+			transform.position = startPosition + Vector3.up * (Mathf.PingPong((Time.time + floatRandomOffset) * floatSpeed, 2f * floatOffset) - floatOffset * 0.5f);
+		}
 	}
 
 	private void FixedUpdate()

@@ -43,11 +43,39 @@ public class SpawnInteractables : MonoBehaviour
 
 	public void SpawnShit()
 	{
+#if OPENBONK_SWITCH
+		EnableMkToonInstancing(chest);
+		EnableMkToonInstancing(chestFree);
+		if (MapController.currentMap != null && MapController.currentMap.shrines != null)
+			for (int i = 0; i < MapController.currentMap.shrines.Length; i++)
+				EnableMkToonInstancing(MapController.currentMap.shrines[i]);
+		if (rails != null)
+			for (int i = 0; i < rails.Length; i++)
+				EnableMkToonInstancing(rails[i]);
+#endif
 		SpawnRails();
 		SpawnChests();
 		SpawnShrines();
 		SpawnOther();
 	}
+
+#if OPENBONK_SWITCH
+	private static void EnableMkToonInstancing(GameObject prefab)
+	{
+		if (prefab == null) return;
+		var renderers = prefab.GetComponentsInChildren<MeshRenderer>(true);
+		for (int r = 0; r < renderers.Length; r++)
+		{
+			var mats = renderers[r].sharedMaterials;
+			for (int m = 0; m < mats.Length; m++)
+			{
+				Material mat = mats[m];
+				if (mat != null && !mat.enableInstancing && mat.shader != null && mat.shader.name.StartsWith("MK/Toon/"))
+					mat.enableInstancing = true;
+			}
+		}
+	}
+#endif
 
 	public void SpawnChests()
 	{

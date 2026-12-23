@@ -298,7 +298,11 @@ public class CurrentSettings : MonoBehaviour
 
 	private void UpdateInputDelay(int i)
 	{
+#if OPENBONK_SWITCH
+		QualitySettings.maxQueuedFrames = i <= 0 ? 1 : Mathf.Clamp(i, 1, 2);
+#else
 		QualitySettings.maxQueuedFrames = Mathf.Clamp(i, 0, 6);
+#endif
 	}
 
 	private void UpdateLanguage(int i)

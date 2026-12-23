@@ -218,6 +218,12 @@ public static class NativeAndroidBuild
 		{
 			PlayerSettings.productName = "OpenBonk";
 			PlayerSettings.Android.splitApplicationBinary = false;
+			if (System.Environment.GetEnvironmentVariable("OPENBONK_SWITCH") == "1")
+			{
+				PlayerSettings.SetIl2CppCompilerConfiguration(UnityEditor.Build.NamedBuildTarget.Android, Il2CppCompilerConfiguration.Master);
+				PlayerSettings.stripEngineCode = true;
+				Physics.autoSyncTransforms = false;
+			}
 			SplitLauncherProbeEnabled = true;
 			File.WriteAllText(generatedJava, "package com.megabonk.launcher;\nfinal class SplitExpectedData { static final String SHA256 = \"EMBEDDED\", LEGACY_SHA256 = \"\", SECOND_LEGACY_SHA256 = \"\", THIRD_LEGACY_SHA256 = \"\", FOURTH_LEGACY_SHA256 = \"\", FIFTH_LEGACY_SHA256 = \"\", SIXTH_LEGACY_SHA256 = \"\"; }\n");
 			AssetDatabase.ImportAsset("Assets/AndroidSplitLauncher/SplitExpectedData.java", ImportAssetOptions.ForceUpdate);

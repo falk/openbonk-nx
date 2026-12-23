@@ -1,0 +1,63 @@
+# Timed controller test for a disposable Profile save. Repeated A presses select upgrades.
+24 hold A 0.18
+28 hold A 0.18
+32 hold A 0.18
+36 hold A 0.18
+40 hold A 0.18
+44 hold A 0.18
+48 hold A 0.18
+52 hold A 0.18
+56 hold A 0.18
+60 hold A 0.18
+64 hold A 0.18
+68 hold A 0.18
+72 hold A 0.18
+76 hold A 0.18
+80 hold A 0.18
+84 hold A 0.18
+88 hold A 0.18
+92 hold A 0.18
+96 hold A 0.18
+100 hold A 0.18
+104 hold A 0.18
+108 hold A 0.18
+112 hold A 0.18
+116 hold A 0.18
+120 hold A 0.18
+124 hold A 0.18
+128 hold A 0.18
+132 hold A 0.18
+136 hold A 0.18
+140 hold A 0.18
+144 hold A 0.18
+148 hold A 0.18
+58 rstick 0.58 0 2.8
+61 stick 0 1 4
+63 hold R 0.36
+68 rstick 0.58 0 2.8
+71 stick 0 1 4
+73 hold R 0.36
+78 rstick 0.58 0 2.8
+81 stick 0 1 4
+83 hold R 0.36
+88 rstick 0.58 0 2.8
+91 stick 0 1 4
+93 hold R 0.36
+98 rstick 0.58 0 2.8
+101 stick 0 1 4
+103 hold R 0.36
+108 rstick 0.58 0 2.8
+111 stick 0 1 4
+113 hold R 0.36
+118 rstick 0.58 0 2.8
+121 stick 0 1 4
+123 hold R 0.36
+128 rstick 0.58 0 2.8
+131 stick 0 1 4
+133 hold R 0.36
+138 rstick 0.58 0 2.8
+141 stick 0 1 4
+143 hold R 0.36
+148 rstick 0.58 0 2.8
+151 stick 0 1 4
+153 hold R 0.36

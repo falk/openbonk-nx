@@ -87,6 +87,9 @@ internal static class AndroidPerformanceSettings
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     private static void Apply()
     {
+#if OPENBONK_SWITCH
+        return;
+#else
         Resolution physical = Screen.currentResolution;
         int width = physical.width > 0 ? physical.width : Screen.width;
         int height = physical.height > 0 ? physical.height : Screen.height;
@@ -106,6 +109,7 @@ internal static class AndroidPerformanceSettings
             reporter.AddComponent<AndroidResolutionReport>();
         }
         catch (System.Exception e) { Debug.LogWarning("Could not apply render resolution: " + e.Message); }
+#endif
     }
 #endif
 }

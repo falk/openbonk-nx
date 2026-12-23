@@ -71,19 +71,24 @@ public class CombatAura : ConstantAttack
 	{
 		if (weaponBase == null || MyTime.time < nextCheckDamageTime) return;
 		nextCheckDamageTime = MyTime.time + cooldown;
+		var enemyManager = EnemyManager.Instance;
+		if (enemyManager == null) return;
 		int count = EnemyTargeting.GetEnemiesInRadiusSafe(this, transform.position, radius, out Collider[] hits);
 		int effects = 0;
 		bool useSfx = true;
+		var effectManager = EffectManager.Instance;
+		var player = MyPlayer.Instance;
+		Vector3 origin = transform.position;
 		for (int i = 0; i < count; i++)
 		{
 			Collider hit = hits[i];
-			if (EnemyManager.Instance == null || !EnemyManager.Instance.GetEnemy(hit, out var enemy) || enemy == null || enemy.IsDeadOrDyingNextFrame()) continue;
-			Vector3 direction = (enemy.transform.position - transform.position).normalized;
+			if (!enemyManager.GetEnemy(hit, out var enemy) || enemy == null || enemy.IsDeadOrDyingNextFrame()) continue;
+			Vector3 direction = (enemy.transform.position - origin).normalized;
 			var dc = WeaponUtility.GetDamageContainer(weaponBase, null, enemy, direction);
 			enemy.DamageFromPlayerWeapon(dc);
-			if (effects >= 20) continue;
-			if (EffectManager.Instance != null && MyPlayer.Instance != null)
-				EffectManager.Instance.EnemyHitEffect(hit.ClosestPointOnBounds(MyPlayer.Instance.transform.position), direction, true, weaponBase.weaponData.eWeapon, null, useSfx);
+			if (effects >= 6) continue;
+			if (effectManager != null && player != null)
+				effectManager.EnemyHitEffect(hit.ClosestPointOnBounds(player.transform.position), direction, true, weaponBase.weaponData.eWeapon, null, useSfx);
 			useSfx = false;
 			effects++;
 		}

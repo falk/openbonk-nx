@@ -18,6 +18,8 @@ public class ProjectileExploding : ProjectileBasic
 
 	private bool exploded;
 
+	private static int enemyLayer = -1;
+
 	protected override bool TryInit(int projectileIndex)
 	{
 		exploded = false;
@@ -46,19 +48,29 @@ public class ProjectileExploding : ProjectileBasic
 
 	private void Hitscan(Collider collider)
 	{
+		if (enemyLayer < 0) enemyLayer = LayerMask.NameToLayer("Enemy");
+		var enemyManager = EnemyManager.Instance;
 		Enemy direct = null;
-		if (collider.gameObject.layer == LayerMask.NameToLayer("Enemy")) EnemyManager.Instance.GetEnemy(collider, out direct);
-		int count = EnemyTargeting.GetEnemiesInRadiusSafe(this, transform.position, explosionRadius * WeaponUtility.GetAttackSizeMultiplier(weaponBase), out Collider[] targets);
+		if (collider.gameObject.layer == enemyLayer) enemyManager.GetEnemy(collider, out direct);
+		Vector3 origin = transform.position;
+		int count = EnemyTargeting.GetEnemiesInRadiusSafe(this, origin, explosionRadius * WeaponUtility.GetAttackSizeMultiplier(weaponBase), out Collider[] targets);
+		Vector3 playerPos = MyPlayer.Instance.transform.position;
 		bool first = true;
+		int fxCount = 0;
 		for (int i = 0; i < count; i++)
 		{
 			Collider targetCollider = targets[i];
-			if (!EnemyManager.Instance.GetEnemy(targetCollider, out Enemy enemy)) continue;
-			Vector3 direction = (enemy.GetCenterPosition() - MyPlayer.Instance.transform.position).normalized;
+			if (!enemyManager.GetEnemy(targetCollider, out Enemy enemy)) continue;
+			Vector3 center = enemy.GetCenterPosition();
+			Vector3 direction = (center - playerPos).normalized;
 			DamageContainer dc = WeaponUtility.GetDamageContainer(weaponBase, this, enemy, direction);
 			if (direct != null && direct != enemy) dc.damage *= 0.75f;
 			enemy.DamageFromPlayerWeapon(dc);
-			weaponAttack.ProjectileHit(targetCollider.ClosestPoint(transform.position), dc.direction, true, first);
+			if (fxCount < 4)
+			{
+				weaponAttack.ProjectileHit(fxCount == 0 ? targetCollider.ClosestPoint(origin) : center, dc.direction, true, first);
+				fxCount++;
+			}
 			first = false;
 		}
 	}

@@ -1,0 +1,71 @@
+cpu_sample
+# Profile. Repeat the same view at different Object layer distances.
+36 fog_cull 0
+36 skip_depth_texture 0
+24 hold A 0.18
+28 hold A 0.18
+32 hold A 0.18
+36 hold A 0.18
+40 hold A 0.18
+44 hold A 0.18
+48 hold A 0.18
+52 hold A 0.18
+56 hold A 0.18
+60 hold A 0.18
+64 hold A 0.18
+68 hold A 0.18
+72 hold A 0.18
+76 hold A 0.18
+80 hold A 0.18
+84 hold A 0.18
+88 hold A 0.18
+92 hold A 0.18
+96 hold A 0.18
+100 hold A 0.18
+104 hold A 0.18
+108 hold A 0.18
+112 hold A 0.18
+116 hold A 0.18
+120 hold A 0.18
+124 hold A 0.18
+128 hold A 0.18
+132 hold A 0.18
+136 hold A 0.18
+140 hold A 0.18
+144 hold A 0.18
+148 hold A 0.18
+55 object_distance 140
+57 census 10
+61 object_distance 0
+63 census 10
+67 object_distance 140
+69 census 10
+73 object_distance 0
+75 census 10
+79 object_distance 140
+81 census 10
+85 object_distance 0
+87 census 10
+91 object_distance 140
+93 census 10
+97 object_distance 0
+99 census 10
+103 object_distance 140
+105 census 10
+109 object_distance 0
+111 census 10
+115 object_distance 140
+117 census 10
+121 object_distance 0
+123 census 10
+127 object_distance 140
+129 census 10
+133 object_distance 0
+135 census 10
+139 object_distance 140
+141 census 10
+145 object_distance 0
+147 census 10
+86 rstick 0.58 0 1.8
+89 stick 0 1 4
+112 rstick 0.58 0 1.8

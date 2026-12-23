@@ -24,10 +24,31 @@ public class StatsUi : MonoBehaviour
 		EStat.PowerupBoostMultiplier, EStat.PowerupChance
 	};
 
-	private void Awake() { PlayerStatsNew.A_StatUpdate += OnStatUpdate; }
+#if OPENBONK_SWITCH
+	private bool layoutBuilt;
+#endif
+
+	private void Awake()
+	{
+		PlayerStatsNew.A_StatUpdate += OnStatUpdate;
+#if OPENBONK_SWITCH
+		TryInit();
+#endif
+	}
 	private void OnDestroy() { PlayerStatsNew.A_StatUpdate -= OnStatUpdate; }
 	private void OnEnable() { Refresh(); }
-	private void OnStatUpdate(EStat stat) { if (gameObject.activeInHierarchy) Refresh(); }
+	private void OnStatUpdate(EStat stat)
+	{
+		if (!gameObject.activeInHierarchy) return;
+#if OPENBONK_SWITCH
+		if (!PlayerStats.HasStats()) return;
+		TryInit();
+		int idx = statsToShow.IndexOf(stat);
+		if (idx >= 0 && idx < entries.Count) entries[idx].Set(stat);
+#else
+		Refresh();
+#endif
+	}
 
 	private void TryInit()
 	{
@@ -52,7 +73,15 @@ public class StatsUi : MonoBehaviour
 		if (!PlayerStats.HasStats()) return;
 		TryInit();
 		for (int i = 0; i < statsToShow.Count; i++) entries[i].Set(statsToShow[i]);
+#if OPENBONK_SWITCH
+		if (!layoutBuilt)
+		{
+			layoutBuilt = true;
+			StartCoroutine(DelayedRebuild());
+		}
+#else
 		StartCoroutine(DelayedRebuild());
+#endif
 	}
 
 	private IEnumerator DelayedRebuild()

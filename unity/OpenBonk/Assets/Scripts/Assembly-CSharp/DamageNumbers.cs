@@ -49,7 +49,7 @@ public class DamageNumbers : MonoBehaviour
 			damageText.enabled = true;
 			textSuppressed = false;
 		}
-		damageText.fontSize = textSize;
+		if (damageText.fontSize != textSize) damageText.fontSize = textSize;
 		gameObject.SetActive(true);
 		speed = 8f;
 		desiredScale = 5f;
@@ -61,7 +61,6 @@ public class DamageNumbers : MonoBehaviour
 		moveDir = Vector3.up + (randomDir + transform.forward) * moveMultiplier;
 		damageText.color = color;
 		damageText.text = text;
-		Invoke(nameof(StartFadeOut), startFadeoutTime);
 		Invoke(nameof(DestroySelf), startFadeoutTime + fadeTime);
 		started = true;
 	}
@@ -79,10 +78,11 @@ public class DamageNumbers : MonoBehaviour
 	private void Update()
 	{
 		if (!started) return;
-		transform.position += moveDir * Time.deltaTime * speed;
-		speed = Mathf.Lerp(speed, .02f, Time.deltaTime * 6f);
-		transform.localScale = Vector3.Lerp(transform.localScale, defaultScale * desiredScale, Time.deltaTime * 10f);
-		desiredScale = Mathf.Lerp(desiredScale, 1f, Time.deltaTime * 4f);
+		float dt = Time.deltaTime;
+		transform.position += moveDir * dt * speed;
+		speed = Mathf.Lerp(speed, .02f, dt * 6f);
+		transform.localScale = Vector3.Lerp(transform.localScale, defaultScale * desiredScale, dt * 10f);
+		desiredScale = Mathf.Lerp(desiredScale, 1f, dt * 4f);
 	}
 
 	public static string FormatDamageNumber(float number, string decimalFormat = "0.0")

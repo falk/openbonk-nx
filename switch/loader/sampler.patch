@@ -1,0 +1,24 @@
+--- a/source/pthr.c
++++ b/source/pthr.c
+@@ -635,6 +635,21 @@
+   mutexUnlock(&thr_lock);
+ }
+ 
++// A running thread by the name it gave itself (cpu_sample.c).
++int pthr_find(const char *name, Handle *h, uintptr_t *lo, uintptr_t *hi) {
++  int found = 0;
++  mutexLock(&thr_lock);
++  for (ThreadRec *r = thr_list; r && !found; r = r->next)
++    if (r->handle && !__atomic_load_n(&r->finished, __ATOMIC_ACQUIRE) && !strcmp(r->name, name)) {
++      *h = r->handle;
++      *lo = r->stack_lo;
++      *hi = r->stack_hi;
++      found = 1;
++    }
++  mutexUnlock(&thr_lock);
++  return found;
++}
++
+ int pthr_snapshot(pthread_t *t, Handle *h, uintptr_t *lo, uintptr_t *hi, int max) {
+   int n = 0;
+   if (n < max && s_main_rec.handle) {

@@ -87,6 +87,9 @@ public class RandomObjectPlacer : MonoBehaviour
 			}
 			if (placed.isStatic) staticObjects.Add(placed);
 		}
+#if OPENBONK_SWITCH
+		EnableMkToonInstancing(randomObject.prefabs);
+#endif
 		if (staticObjects.Count > 0)
 		{
 			var parent = new GameObject($"RandomObjectsParent{index++}");
@@ -94,6 +97,28 @@ public class RandomObjectPlacer : MonoBehaviour
 			StaticBatchingUtility.Combine(parent);
 		}
 	}
+
+#if OPENBONK_SWITCH
+	private static void EnableMkToonInstancing(GameObject[] prefabs)
+	{
+		if (prefabs == null) return;
+		for (int i = 0; i < prefabs.Length; i++)
+		{
+			if (prefabs[i] == null) continue;
+			var renderers = prefabs[i].GetComponentsInChildren<MeshRenderer>(true);
+			for (int r = 0; r < renderers.Length; r++)
+			{
+				var mats = renderers[r].sharedMaterials;
+				for (int m = 0; m < mats.Length; m++)
+				{
+					Material mat = mats[m];
+					if (mat != null && !mat.enableInstancing && mat.shader != null && mat.shader.name.StartsWith("MK/Toon/"))
+						mat.enableInstancing = true;
+				}
+			}
+		}
+	}
+#endif
 
 	private void OnDrawGizmosSelected()
 	{

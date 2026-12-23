@@ -1,4 +1,4 @@
-#if UNITY_ANDROID && !UNITY_EDITOR
+#if UNITY_ANDROID && !UNITY_EDITOR && !OPENBONK_SWITCH
 using UnityEngine;
 
 // Only the experimental Android launcher sends this optional choice. Existing

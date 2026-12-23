@@ -57,9 +57,15 @@ public class EnemyRenderer : MonoBehaviour
 	{
 		if (propertyBlock == null) propertyBlock = new MaterialPropertyBlock();
 		enemyRenderer.sharedMaterial = enemyData.material;
+#if OPENBONK_SWITCH
+		lastSetSpecularColor = new Color(0f, 0f, 0f, 1f);
+		propertyBlock.Clear();
+		enemyRenderer.SetPropertyBlock(null);
+#else
 		enemyRenderer.GetPropertyBlock(propertyBlock);
 		propertyBlock.Clear();
 		enemyRenderer.SetPropertyBlock(propertyBlock);
+#endif
 	}
 
 	private void OnDebuffAdded(EDebuff debuff)
@@ -101,6 +107,14 @@ public class EnemyRenderer : MonoBehaviour
 		GetDebuffColor(out Color specular, out Color albedo);
 		if (lastSetSpecularColor == specular) return;
 		lastSetSpecularColor = specular;
+#if OPENBONK_SWITCH
+		if (albedo == Color.white && specular.r == 0f && specular.g == 0f && specular.b == 0f)
+		{
+			propertyBlock.Clear();
+			enemyRenderer.SetPropertyBlock(null);
+			return;
+		}
+#endif
 		enemyRenderer.GetPropertyBlock(propertyBlock);
 		propertyBlock.SetColor(specularColorKey, specular);
 		propertyBlock.SetColor(albedoColorKey, albedo);

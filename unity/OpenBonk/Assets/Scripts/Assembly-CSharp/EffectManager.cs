@@ -283,6 +283,18 @@ public class EffectManager : MonoBehaviour
 
 	private AttackHit attackHit;
 
+	private int hitEffectsFrame = -1;
+
+	private int hitEffectsThisFrame;
+
+	private int damageEffectsFrame = -1;
+
+	private int damageEffectsThisFrame;
+
+	private const int MaxHitEffectsPerFrame = 6;
+
+	private const int MaxDamageEffectsPerFrame = 6;
+
 	private static readonly Dictionary<EWeapon, string> weaponNamesCache = new Dictionary<EWeapon, string>();
 
 	public GameObject americanExplosionEffect;
@@ -431,6 +443,9 @@ public class EffectManager : MonoBehaviour
 	private void OnEnemyDamage(Enemy enemy, DamageContainer dc)
 	{
 		if (PoolManager.Instance == null) return;
+		int frame = Time.frameCount;
+		if (frame != damageEffectsFrame) { damageEffectsFrame = frame; damageEffectsThisFrame = 0; }
+		if (damageEffectsThisFrame >= MaxDamageEffectsPerFrame) return;
 		var effect = dc.damageEffect;
 		UnityEngine.Pool.ObjectPool<GameObject> pool;
 		if (effect == Assets.Scripts.Game.Combat.EDamageEffect.Execute) pool = PoolManager.Instance.executePool;
@@ -441,6 +456,7 @@ public class EffectManager : MonoBehaviour
 		if (pool == null) return;
 		GameObject obj = pool.Get();
 		if (obj == null) return;
+		damageEffectsThisFrame++;
 		obj.SetActive(true);
 		if (effect == Assets.Scripts.Game.Combat.EDamageEffect.Execute) obj.transform.position = enemy.transform.position + Vector3.up * 3f;
 		else if (effect == Assets.Scripts.Game.Combat.EDamageEffect.Bloodmark) obj.transform.position = enemy.GetCenterPosition();
@@ -494,8 +510,12 @@ public class EffectManager : MonoBehaviour
 
 	public void EnemyHitEffect(Vector3 hitPos, Vector3 moveDir, bool hitEnemy, string source, GameObject weaponHitEffect, bool useSfx)
 	{
+		int frame = Time.frameCount;
+		if (frame != hitEffectsFrame) { hitEffectsFrame = frame; hitEffectsThisFrame = 0; }
+		if (hitEffectsThisFrame >= MaxHitEffectsPerFrame) return;
 		attackHit = PoolManager.Instance.GetProjectileHit(source, weaponHitEffect);
 		if (attackHit == null) return;
+		hitEffectsThisFrame++;
 		attackHit.transform.position = hitPos;
 		attackHit.transform.rotation = moveDir.sqrMagnitude < 1e-10f ? Quaternion.identity : Quaternion.LookRotation(-moveDir);
 		attackHit.pool = PoolManager.Instance.projectileHitPools[source];

@@ -223,34 +223,20 @@ namespace Actors.Enemies
 			}
 			if ((state == State.Normal || state == State.Charmed) && canRotate)
 			{
-				// Reuse Euler conversions when the pose is unchanged. Read the actual body
-				// rotation each step so dashes and external rotations still take effect.
-				if (!desiredRotation.Equals(lastDesiredRotation))
-				{
-					lastDesiredRotation = desiredRotation;
-					lastDesiredYaw = desiredRotation.eulerAngles.y;
-				}
 				Quaternion rotation = rb.rotation;
-				if (!rotation.Equals(lastBodyRotation))
-				{
-					lastBodyRotation = rotation;
-					lastBodyYaw = rotation.eulerAngles.y;
-				}
-				if (Mathf.Abs(lastDesiredYaw - lastBodyYaw) > 8f)
+				// cos(8 deg / 2) = 0.997564f: avoids two Quaternion.eulerAngles icalls per enemy per tick.
+				if (Mathf.Abs(Quaternion.Dot(rotation, desiredRotation)) < 0.997564f)
 					rb.MoveRotation(Quaternion.Lerp(rotation, desiredRotation, Time.deltaTime * rotationSpeed));
 			}
 		}
 
 		private float TryClimbWall()
 		{
-			if (!isClimbing)
-			{
-				if (nextClimbCheckTime > MyTime.time) return 0f;
-				nextClimbCheckTime = MyTime.time + 1f + randomOffset;
-			}
+			if (nextClimbCheckTime > MyTime.time) return isClimbing ? 8f : 0f;
 			if (enemy == null || enemy.collider == null || GameManager.Instance == null)
 			{
 				isClimbing = false;
+				nextClimbCheckTime = MyTime.time + 1f + randomOffset;
 				return 0f;
 			}
 			Vector3 direction = GetTargetPosition() - enemy.GetCenterPosition();
@@ -268,6 +254,7 @@ namespace Actors.Enemies
 				found = Physics.Raycast(enemy.GetBottomPosition() + Vector3.up * .1f, direction, out hit, radius + 1f, GameManager.Instance.whatIsGroundAndObjects);
 			}
 			isClimbing = found && hit.collider != null && !hit.collider.CompareTag(ignoreTag);
+			nextClimbCheckTime = isClimbing ? MyTime.time + 0.06f : MyTime.time + 1f + randomOffset;
 			return isClimbing ? 8f : 0f;
 		}
 

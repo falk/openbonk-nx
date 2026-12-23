@@ -153,15 +153,16 @@ Shader "MK/Toon/Built-in/Standard/Physically Based + Outline" {
 			HLSLPROGRAM
 			#pragma vertex pbrVert
 			#pragma fragment pbrFrag
+			#pragma multi_compile_instancing
 			#include "UnityCG.cginc"
 			#include "Lighting.cginc"
 			sampler2D _AlbedoMap;
 			float4 _AlbedoMap_ST, _AlbedoColor, _GoochDarkColor, _GoochBrightColor;
 			float _Metallic, _Smoothness, _LightThreshold, _DiffuseSmoothness, _SpecularSmoothness, _SpecularIntensity, _IndirectFade;
-			struct pbrInput { float4 vertex : POSITION; float3 normal : NORMAL; float2 uv : TEXCOORD0; };
+			struct pbrInput { float4 vertex : POSITION; float3 normal : NORMAL; float2 uv : TEXCOORD0; UNITY_VERTEX_INPUT_INSTANCE_ID };
 			struct pbrOutput { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; float3 world : TEXCOORD1; float3 normal : TEXCOORD2; float3 ambientL2 : TEXCOORD3; };
 			pbrOutput pbrVert(pbrInput v) {
-				pbrOutput o; o.pos=UnityObjectToClipPos(v.vertex);o.uv=TRANSFORM_TEX(v.uv,_AlbedoMap);
+				pbrOutput o; UNITY_SETUP_INSTANCE_ID(v); o.pos=UnityObjectToClipPos(v.vertex);o.uv=TRANSFORM_TEX(v.uv,_AlbedoMap);
 				o.world=mul(unity_ObjectToWorld,v.vertex).xyz; o.normal=UnityObjectToWorldNormal(v.normal);
 				o.ambientL2=SHEvalLinearL2(float4(o.normal,1)); return o;
 			}
@@ -211,13 +212,15 @@ Shader "MK/Toon/Built-in/Standard/Physically Based + Outline" {
 			#pragma vertex outlineVert
 			#pragma fragment outlineFrag
 			#pragma multi_compile __ _MK_OUTLINE_NOISE
+			#pragma multi_compile_instancing
 			#include "UnityCG.cginc"
 			float _OutlineSize, _OutlineNoise;
 			float4 _OutlineColor;
-			struct outlineInput { float4 vertex : POSITION; float3 normal : NORMAL; };
+			struct outlineInput { float4 vertex : POSITION; float3 normal : NORMAL; UNITY_VERTEX_INPUT_INSTANCE_ID };
 			struct outlineOutput { float4 pos : SV_POSITION; };
 			outlineOutput outlineVert(outlineInput v) {
 				outlineOutput o;
+				UNITY_SETUP_INSTANCE_ID(v);
 				float size = _OutlineSize;
 				#if defined(_MK_OUTLINE_NOISE)
 					precise float3 pos = v.vertex.xyz * rsqrt(dot(v.vertex.xyz, v.vertex.xyz));

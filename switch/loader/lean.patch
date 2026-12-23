@@ -1,0 +1,84 @@
+--- a/source/config.c
++++ b/source/config.c
+@@ -35,6 +35,7 @@
+   CONFIG_VAR_INT(object_distance); \
+   CONFIG_VAR_INT(native_crowd); \
+   CONFIG_VAR_INT(particle_interval); \
++  CONFIG_VAR_INT(lean_scripts); \
+   CONFIG_VAR_INT(fog_cull); \
+   CONFIG_VAR_FLOAT(lod_bias); \
+   CONFIG_VAR_FLOAT(shadow_distance); \
+@@ -134,6 +135,7 @@
+   c->object_distance = 0;
+   c->native_crowd = 0;
+   c->particle_interval = 1;
++  c->lean_scripts = 0;
+   c->fog_cull = 0;
+   c->lod_bias = 0.6f;
+   c->shadows = 1;
+@@ -310,6 +312,9 @@
+     "# Update particle effects every frame (1) or every second frame (2).\n"
+     "particle_interval %d\n"
+     "\n"
++    "# Native input sampling and camera fade checks. 0 keeps the game's scripts.\n"
++    "lean_scripts %d\n"
++    "\n"
+     "# Unity's LOD bias held at this (0 = the game's). A lower one draws far\n"
+     "# objects simpler or not at all: less work for the CPU and the GPU\n"
+     "# (1.0 is Unity's usual; try 0.4-0.7).\n"
+@@ -400,7 +405,7 @@
+     "gc_off %d\n"
+     "pd_hwcap %d\n"
+     "fmod_off %d\n",
+-    config.config_version, config.screen_width, config.screen_height, config.docked_1080, config.vsync, config.gfx_mt, config.gfx_jobs, config.main_core, config.job_workers, config.fourth_core, config.srp_batcher, config.skip_depth_texture, config.object_distance, config.fog_cull, config.native_crowd, config.particle_interval, (double)config.lod_bias, config.shadows, (double)config.shadow_distance, config.dynamic_res, (double)config.dynamic_res_min, config.auto_30, (double)config.max_delta, (double)config.fixed_step, config.vsync_wait, config.fps_unlock, config.rumble, config.video_threads, config.video_fast, config.pd_patches, config.fast_atomics, config.audio_update_hz,
++    config.config_version, config.screen_width, config.screen_height, config.docked_1080, config.vsync, config.gfx_mt, config.gfx_jobs, config.main_core, config.job_workers, config.fourth_core, config.srp_batcher, config.skip_depth_texture, config.object_distance, config.fog_cull, config.native_crowd, config.particle_interval, config.lean_scripts, (double)config.lod_bias, config.shadows, (double)config.shadow_distance, config.dynamic_res, (double)config.dynamic_res_min, config.auto_30, (double)config.max_delta, (double)config.fixed_step, config.vsync_wait, config.fps_unlock, config.rumble, config.video_threads, config.video_fast, config.pd_patches, config.fast_atomics, config.audio_update_hz,
+     config.language, config.country, config.shader_log, config.log_all, config.log_jni, config.log_fs,
+     config.log_net, config.log_diag, config.profile, config.dump_threads_at, config.test_script, config.brk_unity, config.boot_extra, config.sample_main, config.capture_at, config.gc_off, config.pd_hwcap, config.fmod_off);
+   fclose(f);
+--- a/source/config.h
++++ b/source/config.h
+@@ -38,6 +38,7 @@
+   int object_distance; // optional main camera Object layer range
+   int native_crowd;
+   int particle_interval; // 2: update particle systems every second gameplay frame
++  int lean_scripts;      // 1: native versions of wasteful scripts (lean.c)
+   int fog_cull;         // Stop at 99% fog opacity during gameplay
+   float lod_bias;       // Unity's LOD bias held at this (0 = the game's): lower = simpler/fewer far objects
+   float shadow_distance;// the real-time shadows' distance held at this, metres (0 = the game's)
+--- a/source/main.c
++++ b/source/main.c
+@@ -523,7 +523,7 @@
+   setup_ui_progress("Starting OpenBonk", "Loading the game's libraries", 0);
+   extern void openbonk_ui_looper(void);
+   openbonk_ui_looper();
+-  if (config.native_crowd == 1) so_set_patchable("libil2cpp.so");
++  if (config.native_crowd == 1 || config.lean_scripts == 1) so_set_patchable("libil2cpp.so");
+   if (config.particle_interval == 2) so_set_patchable("libunity.so");
+   unity_load();
+ 
+@@ -579,6 +579,8 @@
+       }
+     }
+     poll_input();
++    extern void ob_lean(int);
++    if (config.lean_scripts == 1) ob_lean(bonk_playing());
+     extern void ob_particles(int);
+     if (config.particle_interval == 2) ob_particles(bonk_playing());
+     extern void ob_crowd(int);
+--- a/source/java_android.c
++++ b/source/java_android.c
+@@ -1965,6 +1965,14 @@
+   for (int i=0;i<8;i++) if (held & keys[i]) buttons |= 1<<i;
+   mutexUnlock(&controller);
+ }
++// Direct access for lean.c, which bypasses the four calls above and below.
++void bonk_set_playing(int on) { __atomic_store_n(&playing, !!on, __ATOMIC_RELEASE); }
++void bonk_snapshot(float out[12], int *held) {
++  mutexLock(&controller);
++  memcpy(out, axes, sizeof axes);
++  *held = buttons;
++  mutexUnlock(&controller);
++}
+ JH(bonk_buttons) {
+   JUNUSED;
+   mutexLock(&controller);

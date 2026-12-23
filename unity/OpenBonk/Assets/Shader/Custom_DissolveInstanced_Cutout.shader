@@ -12,8 +12,6 @@ Shader "Custom/DissolveInstanced_Cutout" {
             #pragma vertex vert
             #pragma fragment frag
             #pragma multi_compile_instancing
-            // Keep per-instance matrices and properties within mobile GLES uniform limits.
-            #pragma instancing_options forcemaxcount:16
             #include "UnityCG.cginc"
             sampler2D _NoiseTexture;
             float4 _NoiseTexture_ST;

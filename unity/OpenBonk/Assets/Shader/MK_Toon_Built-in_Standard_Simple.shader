@@ -118,6 +118,7 @@ Shader "MK/Toon/Built-in/Standard/Simple" {
 			#pragma multi_compile __ _MK_IRIDESCENCE_DEFAULT
 			#pragma multi_compile __ _MK_VERTEX_ANIMATION_NOISE
 			#pragma multi_compile_fwdbase
+			#pragma multi_compile_instancing
 			#include "UnityCG.cginc"
 			#include "Lighting.cginc"
 			#include "AutoLight.cginc"
@@ -136,10 +137,11 @@ Shader "MK/Toon/Built-in/Standard/Simple" {
 			float _LightThreshold, _DiffuseSmoothness, _SpecularSmoothness, _Smoothness, _SpecularIntensity, _IndirectFade;
 			float _Specular, _WrappedLighting, _ReceiveShadows;
 			float4 _GoochDarkColor, _GoochBrightColor, _SpecularColor;
-			struct appdata { float4 vertex : POSITION; float2 uv : TEXCOORD0; float3 normal : NORMAL; float4 color : COLOR; };
+			struct appdata { float4 vertex : POSITION; float2 uv : TEXCOORD0; float3 normal : NORMAL; float4 color : COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID };
 			struct v2f { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; float3 worldNormal : TEXCOORD1; float3 worldPos : TEXCOORD2; SHADOW_COORDS(3) float4 color : COLOR; };
 			v2f vert(appdata v) {
 				v2f o;
+				UNITY_SETUP_INSTANCE_ID(v);
 				v.vertex = MKToonNoiseAnimateVertex(v.vertex, v.normal);
 				o.pos = UnityObjectToClipPos(v.vertex);
 				o.uv = TRANSFORM_TEX(v.uv, _AlbedoMap);
@@ -204,15 +206,17 @@ Shader "MK/Toon/Built-in/Standard/Simple" {
 			#pragma multi_compile_shadowcaster
 			#pragma multi_compile __ _MK_ALBEDO_MAP
 			#pragma multi_compile __ _MK_VERTEX_ANIMATION_NOISE
+			#pragma multi_compile_instancing
 			#include "UnityCG.cginc"
 			#include "MKToonNoiseAnimation.cginc"
 			sampler2D _AlbedoMap;
 			float4 _AlbedoMap_ST, _AlbedoColor;
 			float _AlphaClipping, _AlphaCutoff;
-			struct shadowInput { float4 vertex : POSITION; float3 normal : NORMAL; float2 uv : TEXCOORD0; float4 color : COLOR; };
+			struct shadowInput { float4 vertex : POSITION; float3 normal : NORMAL; float2 uv : TEXCOORD0; float4 color : COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID };
 			struct shadowOutput { V2F_SHADOW_CASTER; float2 uv : TEXCOORD1; float4 color : COLOR; };
 			shadowOutput vertShadow(shadowInput v) {
 				shadowOutput o;
+				UNITY_SETUP_INSTANCE_ID(v);
 				v.vertex = MKToonNoiseAnimateVertex(v.vertex, v.normal);
 				TRANSFER_SHADOW_CASTER_NORMALOFFSET(o)
 				o.uv = TRANSFORM_TEX(v.uv, _AlbedoMap);

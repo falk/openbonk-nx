@@ -23,6 +23,9 @@ public class FullMap : MonoBehaviour
 	private bool[] visitedCords;
 	private HashSet<int> revealedIndices = new HashSet<int>();
 	private Vector3 lastPos;
+#if OPENBONK_SWITCH
+	private int switchMapFrame;
+#endif
 
 	private void Awake()
 	{
@@ -35,13 +38,26 @@ public class FullMap : MonoBehaviour
 		FullMapUi.A_Toggle -= OnMapToggle;
 		if (fogTexture != null) Destroy(fogTexture);
 	}
-	private void OnMapToggle(bool on) { mapsOpen += on ? 1 : -1; }
+	private void OnMapToggle(bool on)
+	{
+		mapsOpen += on ? 1 : -1;
+#if OPENBONK_SWITCH
+		SyncMapCameraEnabled();
+#endif
+	}
 	private void OnGenerationComplete()
 	{
 		mapCamera.transform.SetParent(null);
 		worldSize = MapInfo.mapSize.x;
 		mapCamera.transform.position = Vector3.up * 1000f;
 		mapCamera.orthographicSize = worldSize * .5f;
+#if OPENBONK_SWITCH
+		if (mapCamera != null)
+		{
+			mapCamera.enabled = false;
+			if (mapCamera.gameObject.activeInHierarchy) mapCamera.Render();
+		}
+#endif
 		InitFogTexture();
 	}
 	private void InitFogTexture()
@@ -61,10 +77,42 @@ public class FullMap : MonoBehaviour
 	{
 		if (!PlayerStats.HasStats()) return;
 		bool show = MyInputManager.GetButton(MyInputManager.MapOverlay) && !MyTime.paused;
-		if (mapDisplayTransform.gameObject.activeInHierarchy == show) return;
-		mapDisplayTransform.gameObject.SetActive(show);
-		statsWindow.SetActive(show);
+		if (mapDisplayTransform.gameObject.activeInHierarchy != show)
+		{
+			mapDisplayTransform.gameObject.SetActive(show);
+			statsWindow.SetActive(show);
+#if OPENBONK_SWITCH
+			if (show && mapCamera != null && mapCamera.gameObject.activeInHierarchy)
+			{
+				switchMapFrame = 0;
+				mapCamera.Render();
+			}
+#endif
+		}
+#if OPENBONK_SWITCH
+		if (mapCamera != null && mapCamera.gameObject.activeInHierarchy && (show || mapsOpen > 0))
+		{
+			if (++switchMapFrame >= 6)
+			{
+				switchMapFrame = 0;
+				mapCamera.Render();
+			}
+		}
+#endif
 	}
+#if OPENBONK_SWITCH
+	private void SyncMapCameraEnabled()
+	{
+		if (mapCamera == null) return;
+		mapCamera.enabled = false;
+		if ((mapsOpen > 0 || (mapDisplayTransform != null && mapDisplayTransform.gameObject.activeInHierarchy)) &&
+			mapCamera.gameObject.activeInHierarchy)
+		{
+			switchMapFrame = 0;
+			mapCamera.Render();
+		}
+	}
+#endif
 	private void FixedUpdate()
 	{
 		if (fogTexture == null || MyPlayer.Instance == null || ChallengesTracker.HasChallengeModifier("blind")) return;

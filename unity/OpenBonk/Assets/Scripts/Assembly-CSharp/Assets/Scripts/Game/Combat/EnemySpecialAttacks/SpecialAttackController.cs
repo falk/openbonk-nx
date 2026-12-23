@@ -49,14 +49,18 @@ namespace Assets.Scripts.Game.Combat.EnemySpecialAttacks
 			}
 			if (enemy.IsTeleporting() || nextCheckTime > MyTime.time || enemy.state != EEnemyState.Default) return;
 			nextCheckTime = MyTime.time + updateRate;
-			foreach (EnemySpecialAttack attack in attacks.OrderBy(a => a.priority).ThenBy(_ => global::Utility.MyRandom.random.Next()))
+			EnemySpecialAttack best = null;
+			int bestPrio = int.MaxValue;
+			int ties = 0;
+			foreach (EnemySpecialAttack attack in attacks)
 			{
 				if ((Application.isEditor && !attack.isEnabled) || attack.attackPrefab == null) continue;
-				if (attack.attackPrefab.GetComponent<EnemySpecialAttackPrefab>() == null) continue;
 				if (cooldowns[attack] > MyTime.time || enemy.enemyMovement.distanceToTarget > attack.triggerDistance) continue;
-				UseSpecialAttack(attack);
-				break;
+				if (attack.attackPrefab.GetComponent<EnemySpecialAttackPrefab>() == null) continue;
+				if (attack.priority < bestPrio) { best = attack; bestPrio = attack.priority; ties = 1; }
+				else if (attack.priority == bestPrio && global::Utility.MyRandom.random.Next(++ties) == 0) best = attack;
 			}
+			if (best != null) UseSpecialAttack(best);
 		}
 
 		private void UseSpecialAttack(EnemySpecialAttack attack)

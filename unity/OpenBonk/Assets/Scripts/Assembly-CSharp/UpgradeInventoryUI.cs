@@ -68,8 +68,12 @@ public class UpgradeInventoryUI : MonoBehaviour
 				}
 			}
 		}
+#if OPENBONK_SWITCH
+		Rebuild();
+#else
 		Rebuild();
 		Invoke(nameof(Rebuild), 0.01f);
+#endif
 	}
 
 	private void Rebuild()

@@ -1,0 +1,21 @@
+--- a/source/config.c
++++ b/source/config.c
+@@ -140,12 +140,12 @@
+   c->object_distance = 0;
+   c->native_crowd = 0;
+-  c->particle_interval = 1;
+-  c->lean_scripts = 0;
+-  c->fast_dispatch = 0;
++  c->particle_interval = 2;
++  c->lean_scripts = 1;
++  c->fast_dispatch = 1;
+   c->worker_spin_us = 0;
+-  c->gc_headroom_mb = 0;
+-  c->large_pages = 0;
+-  c->zcull = 0;
++  c->gc_headroom_mb = 128;
++  c->large_pages = 1;
++  c->zcull = 1;
+   c->fog_cull = 0;
+   c->lod_bias = 0.6f;
+   c->shadows = 1;

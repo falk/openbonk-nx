@@ -14,7 +14,6 @@ Shader "Custom/WorldIconInstancedCutoutColor" {
             #pragma vertex vert
             #pragma fragment frag
             #pragma multi_compile_instancing
-            #pragma instancing_options forcemaxcount:16
             #include "UnityCG.cginc"
             sampler2D _MainTex;
             float4 _Color;

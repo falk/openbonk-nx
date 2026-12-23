@@ -31,13 +31,16 @@ def prepare(project):
     if assets.is_symlink() or not assets.is_dir(): raise ValueError('invalid Assets directory')
     originals, updates = {}, {}
     for name, (passive, old_hash, new_hash) in ICONS.items():
-        guids = []
-        for suffix, expected in (('', old_hash), ('_0', new_hash)):
+        by_hash = {}
+        for suffix in ('', '_0'):
             png = assets / 'Texture2D' / (name + suffix + '.png')
-            if hashlib.sha256(regular(png)).hexdigest() != expected: raise ValueError('unexpected texture: ' + name + suffix)
+            digest = hashlib.sha256(regular(png)).hexdigest()
             matches = GUID.findall(regular(Path(str(png) + '.meta')))
             if len(matches) != 1: raise ValueError('invalid texture GUID: ' + name + suffix)
-            guids.append(matches[0])
+            by_hash[digest] = matches[0]
+        if old_hash not in by_hash or new_hash not in by_hash:
+            raise ValueError('unexpected texture: ' + name)
+        guids = [by_hash[old_hash], by_hash[new_hash]]
         if guids[0] == guids[1]: raise ValueError('ambiguous texture GUIDs: ' + name)
         path = assets / 'MonoBehaviour' / (name + '.asset')
         data = regular(path)

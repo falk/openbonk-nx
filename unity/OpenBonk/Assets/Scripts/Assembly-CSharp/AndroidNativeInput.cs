@@ -94,10 +94,17 @@ public static class AndroidNativeInput
 		return Matches(action, "Aim") && !AndroidControllerActivators.Consumes(6) ? left : Matches(action, "MapOverlay") && !AndroidControllerActivators.Consumes(7) ? right : 0f;
 	}
 
+	private static int lastTouchCount;
+
 	internal static void SampleTriggers()
 	{
 		AndroidDeviceInput.Sample();
-		AndroidTouchInput.Sample();
+		int touchCount = Input.touchCount;
+		if (touchCount > 0 || lastTouchCount > 0)
+		{
+			AndroidTouchInput.Sample();
+			lastTouchCount = touchCount;
+		}
 		float left = Input.GetAxisRaw("NativeAimTrigger"), right = Input.GetAxisRaw("NativeMapTrigger");
 		AndroidControllerActivators.Sample(left, right);
 		SampleAction(aimTrigger, "Aim", left, right);
@@ -290,6 +297,7 @@ public static class AndroidNativeInput
 internal sealed class AndroidNativeTriggerSampler : MonoBehaviour
 {
 	private EventSystem lastEventSystem;
+	private StandaloneInputModule lastModule;
 	[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
 	private static void Install()
 	{
@@ -305,7 +313,8 @@ internal sealed class AndroidNativeTriggerSampler : MonoBehaviour
 	{
 		AndroidNativeInput.SampleTriggers();
 		var events = EventSystem.current;
-		if (events == null) { lastEventSystem = null; return; }
+		if (events == null) { lastEventSystem = null; lastModule = null; return; }
+		if (events == lastEventSystem && lastModule != null && lastModule.inputOverride != null) return;
 		var module = events.GetComponent<StandaloneInputModule>();
 		if (module == null) return;
 		if (events != lastEventSystem || module.inputOverride == null)
@@ -314,6 +323,7 @@ internal sealed class AndroidNativeTriggerSampler : MonoBehaviour
 			if (input == null) input = events.gameObject.AddComponent<AndroidUiInputOverride>();
 			module.inputOverride = input;
 			lastEventSystem = events;
+			lastModule = module;
 		}
 	}
 }

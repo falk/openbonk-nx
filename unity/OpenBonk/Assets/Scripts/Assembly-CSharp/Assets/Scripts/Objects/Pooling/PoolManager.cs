@@ -20,7 +20,11 @@ namespace Assets.Scripts.Objects.Pooling
 
 		private int maxBulletHitPrefabs = 20;
 
+#if OPENBONK_SWITCH
+		private int maxHitNumbers = 28;
+#else
 		private int maxHitNumbers = 100;
+#endif
 
 		private int maxLightningStrikes = 70;
 

@@ -66,15 +66,29 @@ public class PPController : MonoBehaviour
 			case 1: bloom.enabled.value = true; bloom.fastMode.value = true; break;
 			case 2: bloom.enabled.value = true; bloom.fastMode.value = false; break;
 		}
+		UpdatePostProcessLayer();
 	}
 
 	public void SetMotionBlur(int on)
 	{
 		if (motionBlur != null) motionBlur.enabled.value = on == 1 && !AndroidPerformanceSettings.LowPerformanceMode;
+		UpdatePostProcessLayer();
 	}
 
 	public void SetAO(int on)
 	{
 		if (ao != null) ao.enabled.value = on == 1 && !AndroidPerformanceSettings.LowPerformanceMode;
+		UpdatePostProcessLayer();
+	}
+
+	private void UpdatePostProcessLayer()
+	{
+		bool anyActive = (bloom != null && bloom.enabled.value)
+			|| (motionBlur != null && motionBlur.enabled.value)
+			|| (ao != null && ao.enabled.value);
+		var cam = Camera.main;
+		if (cam == null) return;
+		var layer = cam.GetComponent<PostProcessLayer>();
+		if (layer != null) layer.enabled = anyActive;
 	}
 }

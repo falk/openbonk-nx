@@ -1,0 +1,349 @@
+--- a/source/libc_shim.h	2026-11-24 01:23:29.000000000 +0100
++++ b/source/libc_shim.h	2026-12-22 15:07:59.365746174 +0100
+@@ -36,7 +36,7 @@
+ int __system_property_get_fake(const char *name, char *value);
+ unsigned long getauxval_fake(unsigned long type);
+ int gettid_fake(void);
+-long syscall_fake(long number, ...);
++long syscall_fake(long number, long a0, long a1, long a2, long a3, long a4, long a5);
+ void sincos_fake(double x, double *s, double *c);
+ void sincosf_fake(float x, float *s, float *c);
+ int pthread_setname_np_fake(void *thread, const char *name);
+--- a/source/libc_shim.c	2026-12-22 15:07:59.349068271 +0100
++++ b/source/libc_shim.c	2026-12-22 15:07:59.366232333 +0100
+@@ -252,40 +252,36 @@
+   return 0;
+ }
+ 
+-long syscall_fake(long number, ...) {
+-  va_list va;
+-  va_start(va, number);
+-  long a[6];
+-  for (int i = 0; i < 6; i++)
+-    a[i] = va_arg(va, long);
+-  va_end(va);
++long syscall_fake(long number, long a0, long a1, long a2, long a3, long a4, long a5) {
++  (void)a4;
++  (void)a5;
+   switch (number) {
+     case ARM64_SYS_GETTID:
+       return gettid_fake();
+     case 122: // sched_setaffinity
+       return 0;
+     case 123: // sched_getaffinity(pid, size, mask)
+-      if (a[2] && a[1] > 0) {
+-        memset((void *)a[2], 0, (size_t)a[1]);
+-        *(uint8_t *)a[2] = 0x7;
++      if (a2 && a1 > 0) {
++        memset((void *)a2, 0, (size_t)a1);
++        *(uint8_t *)a2 = 0x7;
+       }
+       return 8;
+     case ARM64_SYS_GETRANDOM: // (buf, len, flags): the console's CSPRNG never blocks
+-      if (a[1] > 0)
+-        randomGet((void *)a[0], (size_t)a[1]);
+-      return a[1];
++      if (a1 > 0)
++        randomGet((void *)a0, (size_t)a1);
++      return a1;
+     case ARM64_SYS_FUTEX: { // (uaddr, op, val, timeout, uaddr2, val3)
+-      const int op = (int)a[1] & 127;               // without FUTEX_PRIVATE_FLAG
+-      const int realtime = ((int)a[1] & 256) != 0;  // FUTEX_CLOCK_REALTIME
++      const int op = (int)a1 & 127;               // without FUTEX_PRIVATE_FLAG
++      const int realtime = ((int)a1 & 256) != 0;  // FUTEX_CLOCK_REALTIME
+       switch (op) {
+         case 0: // FUTEX_WAIT: relative timeout
+-          return futex_wait((const uint32_t *)a[0], (uint32_t)a[2], (const struct timespec *)a[3], 0, 0);
++          return futex_wait((const uint32_t *)a0, (uint32_t)a2, (const struct timespec *)a3, 0, 0);
+         case 9: // FUTEX_WAIT_BITSET: absolute timeout (the bitset is ignored)
+-          return futex_wait((const uint32_t *)a[0], (uint32_t)a[2], (const struct timespec *)a[3], 1,
++          return futex_wait((const uint32_t *)a0, (uint32_t)a2, (const struct timespec *)a3, 1,
+                             realtime);
+         case 1:  // FUTEX_WAKE
+         case 10: // FUTEX_WAKE_BITSET
+-          return futex_wake((const uint32_t *)a[0], (int)a[2]);
++          return futex_wake((const uint32_t *)a0, (int)a2);
+       }
+       break;
+     }
+@@ -294,7 +290,7 @@
+   if (number >= 0 && number < 512 && !(logged[number / 64] & (1ull << (number % 64)))) {
+     logged[number / 64] |= 1ull << (number % 64);
+     if (number == ARM64_SYS_FUTEX)
+-      log_printf("[syscall] futex op %ld not provided", a[1]);
++      log_printf("[syscall] futex op %ld not provided", a1);
+     else
+       log_printf("[syscall] %ld not provided (ENOSYS)", number);
+   }
+@@ -363,12 +359,12 @@
+   // Android CLOCK_REALTIME / REALTIME_COARSE / REALTIME_ALARM.
+   if (clk_id == 0 || clk_id == 5 || clk_id == 8)
+     return clock_gettime(CLOCK_REALTIME, tp);
+-  static u64 freq = 0;
+-  if (!freq)
+-    freq = armGetSystemTickFreq(); // 19200000 on the Switch
+   const u64 tick = armGetSystemTick();
+-  tp->tv_sec = (time_t)(FAKE_EPOCH_BASE + tick / freq);
+-  tp->tv_nsec = (long)(((tick % freq) * 1000000000ull) / freq);
++  // Switch system tick is fixed at 19.2 MHz; constant divisor avoids runtime udiv.
++  const u64 sec = tick / 19200000ull;
++  const u64 rem = tick - sec * 19200000ull;
++  tp->tv_sec = (time_t)(FAKE_EPOCH_BASE + sec);
++  tp->tv_nsec = (long)((rem * 1000000000ull) / 19200000ull);
+   return 0;
+ }
+ 
+--- a/source/pthr.h	2026-11-24 01:23:29.000000000 +0100
++++ b/source/pthr.h	2026-12-22 15:07:59.366418444 +0100
+@@ -31,11 +31,15 @@
+   int32_t sched_priority;
+ } pthread_attr_t_bionic;
+ 
+-// Bionic's LP64 mutex (40 bytes) / cond (48) storage carries {real_ptr,
+-// magic} in its first 16 bytes: the per-call "initialized yet?" check is one
+-// atomic load. Statically initialized storage is zero past the kind word, so
+-// magic == 0 means uninitialized.
+-typedef struct { pthread_mutex_t *real_ptr; uint32_t magic; } pthread_mutex_t_bionic;
++// Bionic's LP64 mutex is 40 bytes (word 0 holds the static kind; words 1..9
++// are zero in static initializers). Newlib's 12-byte pthread_mutex_t fits
++// directly inline, avoiding malloc and an extra cache line per lock/unlock.
++typedef struct {
++  int32_t init_kind;
++  uint32_t magic;
++  pthread_mutex_t real;
++} pthread_mutex_t_bionic;
++_Static_assert(sizeof(pthread_mutex_t_bionic) <= 40, "inline mutex fits in bionic pthread_mutex_t");
+ typedef struct { pthread_cond_t  *real_ptr; uint32_t magic; } pthread_cond_t_bionic;
+ 
+ int pthread_create_soloader(pthread_t *thread, const pthread_attr_t_bionic *attr, void *(*start)(void *), void *param);
+--- a/source/pthr.c	2026-12-22 15:07:59.362501118 +0100
++++ b/source/pthr.c	2026-12-22 15:07:59.366723983 +0100
+@@ -72,48 +72,40 @@
+   return 0;
+ }
+ 
+-static int mutex_static_init(pthread_mutex_t_bionic *mutex, const pthread_mutexattr_t *attr) {
+-  // pairs with the release store below so real_ptr is visible once magic is
+-  if (__atomic_load_n(&mutex->magic, __ATOMIC_ACQUIRE) == PTHR_MUTEX_MAGIC)
+-    return 0;
++static int mutex_init_kind(pthread_mutex_t_bionic *mutex, int kind) {
++  pthread_mutexattr_t ma;
++  pthread_mutexattr_init(&ma);
++  pthread_mutexattr_settype(&ma, kind);
++  int ret = pthread_mutex_init(&mutex->real, &ma);
++  pthread_mutexattr_destroy(&ma);
++  if (ret == 0)
++    __atomic_store_n(&mutex->magic, PTHR_MUTEX_MAGIC, __ATOMIC_RELEASE);
++  return ret;
++}
+ 
++static int mutex_static_init(pthread_mutex_t_bionic *mutex) {
+   mutexLock(&init_lock);
+   if (__atomic_load_n(&mutex->magic, __ATOMIC_RELAXED) == PTHR_MUTEX_MAGIC) {
+     mutexUnlock(&init_lock); // another thread won the first-use race
+     return 0;
+   }
+-
+   int kind = PTHREAD_MUTEX_NORMAL;
+-  if (attr) {
+-    pthread_mutexattr_gettype((pthread_mutexattr_t *)attr, &kind);
+-  } else {
+-    // the kind word of a statically initialized bionic mutex (overlaps the
+-    // low half of real_ptr, which we haven't written yet)
+-    switch (*(int *)mutex) {
+-      case BIONIC_PTHREAD_RECURSIVE_MUTEX_INITIALIZER:  kind = PTHREAD_MUTEX_RECURSIVE;  break;
+-      case BIONIC_PTHREAD_ERRORCHECK_MUTEX_INITIALIZER: kind = PTHREAD_MUTEX_ERRORCHECK; break;
+-      default:                                          kind = PTHREAD_MUTEX_NORMAL;     break;
+-    }
+-  }
+-
+-  pthread_mutex_t *real = malloc(sizeof(pthread_mutex_t));
+-
+-  pthread_mutexattr_t ma;
+-  pthread_mutexattr_init(&ma);
+-  pthread_mutexattr_settype(&ma, kind);
+-  int ret = pthread_mutex_init(real, &ma);
+-  pthread_mutexattr_destroy(&ma);
+-
+-  if (ret == 0) {
+-    mutex->real_ptr = real;
+-    __atomic_store_n(&mutex->magic, PTHR_MUTEX_MAGIC, __ATOMIC_RELEASE);
+-  } else {
+-    free(real);
++  switch (mutex->init_kind) {
++    case BIONIC_PTHREAD_RECURSIVE_MUTEX_INITIALIZER:  kind = PTHREAD_MUTEX_RECURSIVE;  break;
++    case BIONIC_PTHREAD_ERRORCHECK_MUTEX_INITIALIZER: kind = PTHREAD_MUTEX_ERRORCHECK; break;
++    default:                                          kind = PTHREAD_MUTEX_NORMAL;     break;
+   }
++  int ret = mutex_init_kind(mutex, kind);
+   mutexUnlock(&init_lock);
+   return ret;
+ }
+ 
++static inline int mutex_ensure(pthread_mutex_t_bionic *mutex) {
++  if (__builtin_expect(__atomic_load_n(&mutex->magic, __ATOMIC_ACQUIRE) == PTHR_MUTEX_MAGIC, 1))
++    return 0;
++  return mutex_static_init(mutex);
++}
++
+ static int cond_static_init(pthread_cond_t_bionic *cond, const pthread_condattr_t *attr) {
+   if (__atomic_load_n(&cond->magic, __ATOMIC_ACQUIRE) == PTHR_COND_MAGIC)
+     return 0;
+@@ -904,7 +896,10 @@
+ 
+ int pthread_mutex_init_soloader(pthread_mutex_t_bionic *uid, const pthread_mutexattr_t *attr) {
+   if (!uid) return EINVAL;
+-  return mutex_static_init(uid, attr);
++  int kind = PTHREAD_MUTEX_NORMAL;
++  if (attr)
++    pthread_mutexattr_gettype((pthread_mutexattr_t *)attr, &kind);
++  return mutex_init_kind(uid, kind);
+ }
+ 
+ int pthread_mutex_destroy_soloader(pthread_mutex_t_bionic *mutex) {
+@@ -915,29 +910,30 @@
+     return 0;
+   }
+   __atomic_store_n(&mutex->magic, 0, __ATOMIC_RELEASE);
+-  pthread_mutex_t *real = mutex->real_ptr;
+-  mutex->real_ptr = NULL;
++  int ret = pthread_mutex_destroy(&mutex->real);
+   mutexUnlock(&init_lock);
+-  int ret = pthread_mutex_destroy(real);
+-  free(real);
+   return ret;
+ }
+ 
+ int pthread_mutex_lock_soloader(pthread_mutex_t_bionic *mutex) {
+-  if (!mutex) return EINVAL;
+-  mutex_static_init(mutex, NULL);
+-  return lx(pthread_mutex_lock(mutex->real_ptr));
++  if (__builtin_expect(!mutex, 0)) return EINVAL;
++  mutex_ensure(mutex);
++  int ret = pthread_mutex_lock(&mutex->real);
++  return __builtin_expect(ret == 0, 1) ? 0 : lx(ret);
+ }
+ 
+ int pthread_mutex_trylock_soloader(pthread_mutex_t_bionic *mutex) {
+-  if (!mutex) return EINVAL;
+-  mutex_static_init(mutex, NULL);
+-  return lx(pthread_mutex_trylock(mutex->real_ptr));
++  if (__builtin_expect(!mutex, 0)) return EINVAL;
++  mutex_ensure(mutex);
++  int ret = pthread_mutex_trylock(&mutex->real);
++  return __builtin_expect(ret == 0, 1) ? 0 : lx(ret);
+ }
+ 
+ int pthread_mutex_unlock_soloader(pthread_mutex_t_bionic *mutex) {
+-  if (!mutex || !mutex->real_ptr) return EINVAL;
+-  return lx(pthread_mutex_unlock(mutex->real_ptr));
++  if (__builtin_expect(!mutex || __atomic_load_n(&mutex->magic, __ATOMIC_ACQUIRE) != PTHR_MUTEX_MAGIC, 0))
++    return EINVAL;
++  int ret = pthread_mutex_unlock(&mutex->real);
++  return __builtin_expect(ret == 0, 1) ? 0 : lx(ret);
+ }
+ 
+ int pthread_cond_init_soloader(pthread_cond_t_bionic *cond, const pthread_condattr_t *attr) {
+@@ -977,8 +973,8 @@
+ int pthread_cond_wait_soloader(pthread_cond_t_bionic *cond, pthread_mutex_t_bionic *mutex) {
+   if (!cond || !mutex) return EINVAL;
+   cond_static_init(cond, NULL);
+-  mutex_static_init(mutex, NULL);
+-  return lx(pthread_cond_wait(cond->real_ptr, mutex->real_ptr));
++  mutex_ensure(mutex);
++  return lx(pthread_cond_wait(cond->real_ptr, &mutex->real));
+ }
+ 
+ // A deadline on either of the game's clocks (bionic's CLOCK_REALTIME, or
+@@ -1006,10 +1002,10 @@
+                                     struct timespec *abstime) {
+   if (!cond || !mutex) return EINVAL;
+   cond_static_init(cond, NULL);
+-  mutex_static_init(mutex, NULL);
++  mutex_ensure(mutex);
+   struct timespec dl;
+   pthr_deadline_to_realtime(abstime, &dl);
+-  return lx(pthread_cond_timedwait(cond->real_ptr, mutex->real_ptr, &dl));
++  return lx(pthread_cond_timedwait(cond->real_ptr, &mutex->real, &dl));
+ }
+ 
+ int pthread_attr_init_soloader(pthread_attr_t_bionic *attr) {
+--- a/source/imports.c	2026-11-24 01:23:29.000000000 +0100
++++ b/source/imports.c	2026-12-22 15:21:17.383874988 +0100
+@@ -43,6 +43,9 @@
+ #include "pthr.h"
+ #include "imports.h"
+ #include "bionic_extra.h"
++extern void bonk_snapshot(float out[12], int *held);
++extern void bonk_set_playing(int on);
++extern int ob_enemy_sphere_query(int tick, float cx, float cy, float cz, float radius, int *out_idx, int max_out);
+ #include "log.h"
+ 
+ // crt/newlib-provided symbols we forward by address
+@@ -191,6 +194,9 @@
+   { "dlclose", (uintptr_t)&so_dlclose },
+   { "dlerror", (uintptr_t)&so_dlerror },
+   { "dladdr", (uintptr_t)&so_dladdr },
++  { "bonk_snapshot", (uintptr_t)&bonk_snapshot },
++  { "bonk_set_playing", (uintptr_t)&bonk_set_playing },
++  { "ob_enemy_sphere_query", (uintptr_t)&ob_enemy_sphere_query },
+ 
+   // --- process / signals (stubs) --------------------------------------------
+   { "getpid", (uintptr_t)&getpid_fake },
+--- a/source/setup_ui.c	2026-11-24 01:23:29.000000000 +0100
++++ b/source/setup_ui.c	2026-12-22 16:24:43.239419557 +0100
+@@ -18,7 +18,7 @@
+ #include "setup_ui.h"
+ #include "log.h"
+ 
+-#define TITLE "Mario Kart Tour"
++#define TITLE "OpenBonk NX"
+ 
+ static int s_open, s_retired;
+ 
+--- a/source/apk.c	2026-12-22 16:20:02.403527264 +0100
++++ b/source/apk.c	2026-12-22 16:24:43.239579392 +0100
+@@ -36,8 +36,6 @@
+ 
+ #define LIB_DIR "lib/arm64-v8a/"
+ 
+-// Unity's Java-side launcher: never loaded here
+-static const char *const skip_libs[] = { "libmain.so" };
+ 
+ static const char *const NOTE = "Setting up OpenBonk";
+ 
+@@ -100,9 +98,6 @@
+   const char *base = name + strlen(LIB_DIR);
+   if (strchr(base, '/'))
+     return 0;
+-  for (unsigned i = 0; i < sizeof(skip_libs) / sizeof(*skip_libs); i++)
+-    if (!strcmp(base, skip_libs[i]))
+-      return 0;
+   return 1;
+ }
+ 
+@@ -112,7 +107,7 @@
+ 
+ static void stamp_text(char *out, size_t n) {
+   const char *slash = strrchr(apkfile_path(), '/');
+-  snprintf(out, n, "%s %llu", slash ? slash + 1 : apkfile_path(), (unsigned long long)apkfile_size());
++  snprintf(out, n, "%s %llu v2", slash ? slash + 1 : apkfile_path(), (unsigned long long)apkfile_size());
+ }
+ 
+ // the libraries are in place, and from this file
+--- a/source/fs_cache.c	2026-11-24 01:23:29.000000000 +0100
++++ b/source/fs_cache.c	2026-12-22 16:31:17.255424224 +0100
+@@ -25,10 +25,10 @@
+ 
+ #include "log.h"
+ 
+-#define BLOCK_SHIFT 16                // 64 KB blocks
++#define BLOCK_SHIFT 18                // 256 KB blocks
+ #define BLOCK (1u << BLOCK_SHIFT)
+-#define MAX_BLOCKS 1024               // 64 MB
+-#define BYPASS (128u << 10)           // reads this big go straight to the card
++#define MAX_BLOCKS 256                // 64 MB
++#define BYPASS (512u << 10)           // reads this big go straight to the card
+ #define NBUCKETS 2048
+ 
+ Result __real_fsFileRead(FsFile *f, s64 off, void *buf, u64 size, u32 option, u64 *out);

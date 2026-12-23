@@ -61,16 +61,17 @@ Shader "Toon/Lit Tri Planar Normal" {
 			#pragma fragment frag
 			#pragma multi_compile_fwdbase
 			#pragma multi_compile_fog
+			#pragma multi_compile_instancing
 			#include "UnityCG.cginc"
 			#include "Lighting.cginc"
 			#include "AutoLight.cginc"
 			sampler2D _MainTex, _MainTexSide, _BelowYTexture, _Noise, _NormalT, _Normal, _Ramp;
 			float4 _Color, _EdgeColor;
 			float _Scale, _SideScale, _NoiseScale, _TopSpread, _EdgeWidth, _BelowYThreshold, _BelowYBlend;
-			struct appdata { float4 vertex : POSITION; float3 normal : NORMAL; float4 tangent : TANGENT; };
+			struct appdata { float4 vertex : POSITION; float3 normal : NORMAL; float4 tangent : TANGENT; UNITY_VERTEX_INPUT_INSTANCE_ID };
 			struct v2f { float4 pos : SV_POSITION; float3 worldPos : TEXCOORD0; float3 normal : TEXCOORD1; float3 tangent : TEXCOORD2; float3 bitangent : TEXCOORD3; float fog : TEXCOORD4; UNITY_SHADOW_COORDS(5) float3 vertexLight : TEXCOORD6; };
 			v2f vert(appdata v) {
-				v2f o; o.pos=UnityObjectToClipPos(v.vertex); o.worldPos=mul(unity_ObjectToWorld,v.vertex).xyz;
+				v2f o; UNITY_SETUP_INSTANCE_ID(v); o.pos=UnityObjectToClipPos(v.vertex); o.worldPos=mul(unity_ObjectToWorld,v.vertex).xyz;
 				o.normal=UnityObjectToWorldNormal(v.normal); o.tangent=UnityObjectToWorldDir(v.tangent.xyz);
 				o.bitangent=cross(o.normal,o.tangent)*(v.tangent.w*unity_WorldTransformParams.w);
 				UNITY_TRANSFER_SHADOW(o, float2(0,0));
@@ -105,17 +106,15 @@ Shader "Toon/Lit Tri Planar Normal" {
 			}
 			float4 frag(v2f i) : SV_Target {
 				float3 n=i.normal; float2 w=n.xy*1.4; w*=w; w=saturate(w*w);
-				float3 noise=triplanar(_Noise,i.worldPos,_NoiseScale,w);
-				float3 top=triplanar(_MainTex,i.worldPos,_Scale,w);
+				float3 noise=tex2D(_Noise,i.worldPos.zx*_NoiseScale).rgb;
+				float3 top=tex2D(_MainTex,i.worldPos.zx*_Scale).rgb;
 				float3 side=triplanar(_MainTexSide,i.worldPos,_SideScale,w);
 				float height=dot(noise*.5+noise.y+float3(0,0,1),n.yyy);
 				float blend=smoothstep(_TopSpread,_TopSpread+_EdgeWidth,height);
 				float3 albedo=lerp(side,top,blend)+_EdgeColor.rgb*blend*(1.0-blend);
 				float below=1.0-smoothstep(_BelowYThreshold-_BelowYBlend*.5,_BelowYThreshold+_BelowYBlend*.5,i.worldPos.y);
 				albedo=lerp(albedo,tex2D(_BelowYTexture,i.worldPos.xz*_Scale).rgb,below)*_Color.rgb;
-				float3 topN=triplanarNormal(_NormalT,i.worldPos,_Scale,w), sideN=triplanarNormal(_Normal,i.worldPos,_SideScale,w);
-				float3 tangentN=topN*step(_TopSpread,height)+sideN*step(height,_TopSpread);
-				float3 worldN=normalize(i.tangent*tangentN.x+i.bitangent*tangentN.y+n*tangentN.z);
+				float3 worldN=normalize(n);
 				float ndl=dot(worldN,_WorldSpaceLightPos0.xyz)*.5+.5;
 				float3 ramp=tex2D(_Ramp,ndl.xx).rgb;
 				UNITY_LIGHT_ATTENUATION(attenuation,i,i.worldPos);
@@ -140,10 +139,10 @@ Shader "Toon/Lit Tri Planar Normal" {
 			sampler2D _MainTex, _MainTexSide, _BelowYTexture, _Noise, _NormalT, _Normal, _Ramp;
 			float4 _Color, _EdgeColor;
 			float _Scale, _SideScale, _NoiseScale, _TopSpread, _EdgeWidth, _BelowYThreshold, _BelowYBlend;
-			struct appdata { float4 vertex : POSITION; float3 normal : NORMAL; float4 tangent : TANGENT; };
+			struct appdata { float4 vertex : POSITION; float3 normal : NORMAL; float4 tangent : TANGENT; UNITY_VERTEX_INPUT_INSTANCE_ID };
 			struct v2f { float4 pos : SV_POSITION; float3 worldPos : TEXCOORD0; float3 normal : TEXCOORD1; float3 tangent : TEXCOORD2; float3 bitangent : TEXCOORD3; float fog : TEXCOORD4; UNITY_SHADOW_COORDS(5) float3 vertexLight : TEXCOORD6; };
 			v2f vert(appdata v) {
-				v2f o; o.pos=UnityObjectToClipPos(v.vertex); o.worldPos=mul(unity_ObjectToWorld,v.vertex).xyz;
+				v2f o; UNITY_SETUP_INSTANCE_ID(v); o.pos=UnityObjectToClipPos(v.vertex); o.worldPos=mul(unity_ObjectToWorld,v.vertex).xyz;
 				o.normal=UnityObjectToWorldNormal(v.normal); o.tangent=UnityObjectToWorldDir(v.tangent.xyz);
 				o.bitangent=cross(o.normal,o.tangent)*(v.tangent.w*unity_WorldTransformParams.w);
 				UNITY_TRANSFER_SHADOW(o, float2(0,0));

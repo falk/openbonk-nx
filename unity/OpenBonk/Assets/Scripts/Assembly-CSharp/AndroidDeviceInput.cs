@@ -15,7 +15,13 @@ internal static class AndroidDeviceInput
     internal static bool MouseAim { get; private set; }
     internal static int ControllerButtons { get; private set; }
     internal static int ControllerRevision { get; private set; }
-#if UNITY_ANDROID && !UNITY_EDITOR
+#if OPENBONK_SWITCH
+    [System.Runtime.InteropServices.DllImport("libc")]
+    private static extern void bonk_snapshot(float[] axes, out int buttons);
+    [System.Runtime.InteropServices.DllImport("libc")]
+    private static extern void bonk_set_playing(int on);
+    private static readonly float[] switchAxes = new float[12];
+#elif UNITY_ANDROID && !UNITY_EDITOR
     private static AndroidJavaObject activity;
     private static bool unavailable;
 #endif
@@ -51,7 +57,19 @@ internal static class AndroidDeviceInput
         HasControllerAxes = HasControllerLook = false;
         ControllerButtons = 0;
         MouseCaptured = MouseAim = false;
-#if UNITY_ANDROID && !UNITY_EDITOR
+#if OPENBONK_SWITCH
+        bool capture = WantsPointerCapture();
+        bonk_set_playing(capture ? 1 : 0);
+        bonk_snapshot(switchAxes, out int held);
+        ControllerButtons = held;
+        if (!Application.isFocused) return;
+        Move = CombineMovement(new Vector2(switchAxes[0], switchAxes[1]), new Vector2(switchAxes[2], switchAxes[3]));
+        Look = FilterLook(new Vector2(switchAxes[8], switchAxes[9]));
+        HasControllerAxes = switchAxes[10] != 0f;
+        HasControllerLook = switchAxes[11] != 0f;
+        MouseCaptured = capture && switchAxes[6] != 0f;
+        MouseAim = MouseCaptured && switchAxes[7] != 0f;
+#elif UNITY_ANDROID && !UNITY_EDITOR
         if (unavailable) return;
         try
         {

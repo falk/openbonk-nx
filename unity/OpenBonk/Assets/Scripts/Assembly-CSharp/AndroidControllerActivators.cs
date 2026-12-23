@@ -34,10 +34,11 @@ public static class AndroidControllerActivators
     }
     internal static void Sample(float left, float right)
     {
-#if UNITY_ANDROID && !UNITY_EDITOR
+#if UNITY_ANDROID && !UNITY_EDITOR && !OPENBONK_SWITCH
         bool focused = Application.isFocused;
         if (focused && !wasFocused) loaded = false;
         wasFocused = focused; Load();
+        if (engine.Consumed == 0) return;
         string devices = string.Join("\n", Input.GetJoystickNames());
         bool changed = controllers != devices || controllerRevision != AndroidDeviceInput.ControllerRevision;
         controllers = devices; controllerRevision = AndroidDeviceInput.ControllerRevision;

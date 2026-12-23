@@ -40,6 +40,12 @@ public class DeathPP : MonoBehaviour
 	private void OnPlayerDied()
 	{
 		dead = true;
+		var cam = Camera.main;
+		if (cam != null)
+		{
+			var layer = cam.GetComponent<PostProcessLayer>();
+			if (layer != null) layer.enabled = true;
+		}
 		if (isEnabled && cg != null)
 		{
 			cg.enabled.value = true;

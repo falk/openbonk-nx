@@ -1,0 +1,122 @@
+--- a/source/config.c
++++ b/source/config.c
+@@ -37,6 +37,7 @@
+   CONFIG_VAR_INT(particle_interval); \
+   CONFIG_VAR_INT(lean_scripts); \
+   CONFIG_VAR_INT(fast_dispatch); \
++  CONFIG_VAR_INT(worker_spin_us); \
+   CONFIG_VAR_INT(fog_cull); \
+   CONFIG_VAR_FLOAT(lod_bias); \
+   CONFIG_VAR_FLOAT(shadow_distance); \
+@@ -138,6 +139,7 @@
+   c->particle_interval = 1;
+   c->lean_scripts = 0;
+   c->fast_dispatch = 0;
++  c->worker_spin_us = 0;
+   c->fog_cull = 0;
+   c->lod_bias = 0.6f;
+   c->shadows = 1;
+@@ -320,6 +322,9 @@
+     "# Cheaper engine code around each script call. 0 keeps Unity's.\n"
+     "fast_dispatch %d\n"
+     "\n"
++    "# Microseconds an idle worker watches for the next job before it sleeps (0-200).\n"
++    "worker_spin_us %d\n"
++    "\n"
+     "# Unity's LOD bias held at this (0 = the game's). A lower one draws far\n"
+     "# objects simpler or not at all: less work for the CPU and the GPU\n"
+     "# (1.0 is Unity's usual; try 0.4-0.7).\n"
+@@ -410,7 +415,7 @@
+     "gc_off %d\n"
+     "pd_hwcap %d\n"
+     "fmod_off %d\n",
+-    config.config_version, config.screen_width, config.screen_height, config.docked_1080, config.vsync, config.gfx_mt, config.gfx_jobs, config.main_core, config.job_workers, config.fourth_core, config.srp_batcher, config.skip_depth_texture, config.object_distance, config.fog_cull, config.native_crowd, config.particle_interval, config.lean_scripts, config.fast_dispatch, (double)config.lod_bias, config.shadows, (double)config.shadow_distance, config.dynamic_res, (double)config.dynamic_res_min, config.auto_30, (double)config.max_delta, (double)config.fixed_step, config.vsync_wait, config.fps_unlock, config.rumble, config.video_threads, config.video_fast, config.pd_patches, config.fast_atomics, config.audio_update_hz,
++    config.config_version, config.screen_width, config.screen_height, config.docked_1080, config.vsync, config.gfx_mt, config.gfx_jobs, config.main_core, config.job_workers, config.fourth_core, config.srp_batcher, config.skip_depth_texture, config.object_distance, config.fog_cull, config.native_crowd, config.particle_interval, config.lean_scripts, config.fast_dispatch, config.worker_spin_us, (double)config.lod_bias, config.shadows, (double)config.shadow_distance, config.dynamic_res, (double)config.dynamic_res_min, config.auto_30, (double)config.max_delta, (double)config.fixed_step, config.vsync_wait, config.fps_unlock, config.rumble, config.video_threads, config.video_fast, config.pd_patches, config.fast_atomics, config.audio_update_hz,
+     config.language, config.country, config.shader_log, config.log_all, config.log_jni, config.log_fs,
+     config.log_net, config.log_diag, config.profile, config.dump_threads_at, config.test_script, config.brk_unity, config.boot_extra, config.sample_main, config.capture_at, config.gc_off, config.pd_hwcap, config.fmod_off);
+   fclose(f);
+--- a/source/config.h
++++ b/source/config.h
+@@ -40,6 +40,7 @@
+   int particle_interval; // 2: update particle systems every second gameplay frame
+   int lean_scripts;      // 1: native versions of wasteful scripts (lean.c)
+   int fast_dispatch;     // 1: cheaper engine helpers around script calls (dispatch.c)
++  int worker_spin_us;    // idle workers watch for work this long before sleeping (wake.h)
+   int fog_cull;         // Stop at 99% fog opacity during gameplay
+   float lod_bias;       // Unity's LOD bias held at this (0 = the game's): lower = simpler/fewer far objects
+   float shadow_distance;// the real-time shadows' distance held at this, metres (0 = the game's)
+--- a/source/main.c
++++ b/source/main.c
+@@ -523,6 +523,8 @@
+   setup_ui_progress("Starting OpenBonk", "Loading the game's libraries", 0);
+   extern void openbonk_ui_looper(void);
+   openbonk_ui_looper();
++  extern void wake_configure(void);
++  wake_configure();
+   if (config.native_crowd == 1 || config.lean_scripts == 1) so_set_patchable("libil2cpp.so");
+   if (config.particle_interval == 2 || config.fast_dispatch == 1) so_set_patchable("libunity.so");
+   unity_load();
+@@ -579,6 +581,10 @@
+       }
+     }
+     poll_input();
++#ifdef WAKE_COMPARE
++    extern void ob_wake(int);
++    ob_wake(bonk_playing());
++#endif
+     extern void ob_script_dispatch(int);
+     if (config.fast_dispatch == 1) ob_script_dispatch(bonk_playing());
+     extern void ob_lean(int);
+--- a/source/libc_shim.c
++++ b/source/libc_shim.c
+@@ -176,6 +176,18 @@
+ // other thread's futex call on that bucket -- the main thread's included --
+ // waited for ever.) The count of threads woken is not known; 0 is returned,
+ // which no caller here reads.
++#include "wake.h"
++extern int wake_budget_ns;
++extern unsigned wake_sent, wake_skipped, wake_caught, wake_slept;
++#ifdef WAKE_COMPARE
++#define WAKE_COUNT(name) __atomic_fetch_add(&name, 1, __ATOMIC_RELAXED)
++#else
++#define WAKE_COUNT(name) ((void)0)
++#endif
++static uint64_t wake_clock(void) { return armGetSystemTick(); }
++// Let another ready thread of the same priority have the core.
++static void wake_give_way(void) { svcSleepThread(YieldType_WithoutCoreMigration); }
++
+ static long futex_wait(const uint32_t *word, uint32_t val, const struct timespec *ts, int absolute,
+                        int realtime) {
+   s64 ns = -1;
+@@ -193,7 +205,19 @@
+   ob_poll();
+   // A bounded wait gives the guest a legal spurious wake for signal delivery.
+   const int sliced = ns < 0 || ns > 8000000;
++  // The main thread's core also runs a job worker. Never hold it up there.
++  s64 budget = __atomic_load_n(&wake_budget_ns, __ATOMIC_ACQUIRE);
++  if (ns >= 0 && ns < budget)
++    budget = ns;
++  if (budget && svcGetCurrentProcessorNumber() != 0 &&
++      wake_spin(word, val, armNsToTicks(budget), wake_clock, wake_give_way)) {
++    WAKE_COUNT(wake_caught);
++    return 0;
++  }
++  wake_enter(word);
+   const Result rc = svcWaitForAddress((void *)word, ArbitrationType_WaitIfEqual, (s32)val, sliced ? 8000000 : ns);
++  wake_leave(word);
++  WAKE_COUNT(wake_slept);
+   if (sliced && rc == KERNELRESULT(TimedOut)) { ob_poll(); return 0; }
+   if (R_SUCCEEDED(rc))
+     return 0;
+@@ -209,6 +233,11 @@
+ }
+ 
+ static long futex_wake(const uint32_t *word, int count) {
++  if (!wake_needed(word)) {
++    WAKE_COUNT(wake_skipped);
++    return 0;
++  }
++  WAKE_COUNT(wake_sent);
+   svcSignalToAddress((void *)word, SignalType_Signal, 0, count > 0 ? count : 1);
+   return 0;
+ }

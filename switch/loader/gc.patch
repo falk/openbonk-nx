@@ -1,0 +1,191 @@
+--- a/source/config.c
++++ b/source/config.c
+@@ -38,6 +38,7 @@
+   CONFIG_VAR_INT(lean_scripts); \
+   CONFIG_VAR_INT(fast_dispatch); \
+   CONFIG_VAR_INT(worker_spin_us); \
++  CONFIG_VAR_INT(gc_headroom_mb); \
+   CONFIG_VAR_INT(fog_cull); \
+   CONFIG_VAR_FLOAT(lod_bias); \
+   CONFIG_VAR_FLOAT(shadow_distance); \
+@@ -140,6 +141,7 @@
+   c->lean_scripts = 0;
+   c->fast_dispatch = 0;
+   c->worker_spin_us = 0;
++  c->gc_headroom_mb = 0;
+   c->fog_cull = 0;
+   c->lod_bias = 0.6f;
+   c->shadows = 1;
+@@ -325,6 +327,9 @@
+     "# Microseconds an idle worker watches for the next job before it sleeps (0-200).\n"
+     "worker_spin_us %d\n"
+     "\n"
++    "# Extra memory for the C# heap in MB (0-512). More makes collection pauses rarer.\n"
++    "gc_headroom_mb %d\n"
++    "\n"
+     "# Unity's LOD bias held at this (0 = the game's). A lower one draws far\n"
+     "# objects simpler or not at all: less work for the CPU and the GPU\n"
+     "# (1.0 is Unity's usual; try 0.4-0.7).\n"
+@@ -415,7 +420,7 @@
+     "gc_off %d\n"
+     "pd_hwcap %d\n"
+     "fmod_off %d\n",
+-    config.config_version, config.screen_width, config.screen_height, config.docked_1080, config.vsync, config.gfx_mt, config.gfx_jobs, config.main_core, config.job_workers, config.fourth_core, config.srp_batcher, config.skip_depth_texture, config.object_distance, config.fog_cull, config.native_crowd, config.particle_interval, config.lean_scripts, config.fast_dispatch, config.worker_spin_us, (double)config.lod_bias, config.shadows, (double)config.shadow_distance, config.dynamic_res, (double)config.dynamic_res_min, config.auto_30, (double)config.max_delta, (double)config.fixed_step, config.vsync_wait, config.fps_unlock, config.rumble, config.video_threads, config.video_fast, config.pd_patches, config.fast_atomics, config.audio_update_hz,
++    config.config_version, config.screen_width, config.screen_height, config.docked_1080, config.vsync, config.gfx_mt, config.gfx_jobs, config.main_core, config.job_workers, config.fourth_core, config.srp_batcher, config.skip_depth_texture, config.object_distance, config.fog_cull, config.native_crowd, config.particle_interval, config.lean_scripts, config.fast_dispatch, config.worker_spin_us, config.gc_headroom_mb, (double)config.lod_bias, config.shadows, (double)config.shadow_distance, config.dynamic_res, (double)config.dynamic_res_min, config.auto_30, (double)config.max_delta, (double)config.fixed_step, config.vsync_wait, config.fps_unlock, config.rumble, config.video_threads, config.video_fast, config.pd_patches, config.fast_atomics, config.audio_update_hz,
+     config.language, config.country, config.shader_log, config.log_all, config.log_jni, config.log_fs,
+     config.log_net, config.log_diag, config.profile, config.dump_threads_at, config.test_script, config.brk_unity, config.boot_extra, config.sample_main, config.capture_at, config.gc_off, config.pd_hwcap, config.fmod_off);
+   fclose(f);
+--- a/source/config.h
++++ b/source/config.h
+@@ -41,6 +41,7 @@
+   int lean_scripts;      // 1: native versions of wasteful scripts (lean.c)
+   int fast_dispatch;     // 1: cheaper engine helpers around script calls (dispatch.c)
+   int worker_spin_us;    // idle workers watch for work this long before sleeping (wake.h)
++  int gc_headroom_mb;    // initial C# heap: collections start only when it runs out
+   int fog_cull;         // Stop at 99% fog opacity during gameplay
+   float lod_bias;       // Unity's LOD bias held at this (0 = the game's): lower = simpler/fewer far objects
+   float shadow_distance;// the real-time shadows' distance held at this, metres (0 = the game's)
+--- a/source/main.c
++++ b/source/main.c
+@@ -523,6 +523,14 @@
+   setup_ui_progress("Starting OpenBonk", "Loading the game's libraries", 0);
+   extern void openbonk_ui_looper(void);
+   openbonk_ui_looper();
++  if (config.gc_headroom_mb > 0 && config.gc_headroom_mb <= 512) {
++    // Read by the collector in il2cpp_init. A divisor of 1 lets it allocate
++    // about as much as is live before the next collection (it uses 3).
++    char bytes[24];
++    snprintf(bytes, sizeof bytes, "%lld", config.gc_headroom_mb * 1048576ll);
++    setenv("GC_INITIAL_HEAP_SIZE", bytes, 1);
++    setenv("GC_FREE_SPACE_DIVISOR", "1", 1);
++  }
+   extern void wake_configure(void);
+   wake_configure();
+   if (config.native_crowd == 1 || config.lean_scripts == 1) so_set_patchable("libil2cpp.so");
+@@ -585,6 +593,8 @@
+     extern void ob_wake(int);
+     ob_wake(bonk_playing());
+ #endif
++    extern void ob_menu_gc(int);
++    if (config.gc_headroom_mb > 0) ob_menu_gc(bonk_playing());
+     extern void ob_script_dispatch(int);
+     if (config.fast_dispatch == 1) ob_script_dispatch(bonk_playing());
+     extern void ob_lean(int);
+--- a/source/libc_shim.c
++++ b/source/libc_shim.c
+@@ -214,13 +214,23 @@
+     WAKE_COUNT(wake_caught);
+     return 0;
+   }
++  extern int ob_wait_begin(const uint32_t *);
++  extern void ob_wait_end(void);
++  if (ob_wait_begin(word)) {
++    ob_wait_end();
++    ob_poll();
++    return 0;
++  }
+   wake_enter(word);
+   const Result rc = svcWaitForAddress((void *)word, ArbitrationType_WaitIfEqual, (s32)val, sliced ? 8000000 : ns);
+   wake_leave(word);
++  ob_wait_end();
+   WAKE_COUNT(wake_slept);
+   if (sliced && rc == KERNELRESULT(TimedOut)) { ob_poll(); return 0; }
+-  if (R_SUCCEEDED(rc))
++  if (R_SUCCEEDED(rc)) {
++    ob_poll();
+     return 0;
++  }
+   if (rc == KERNELRESULT(InvalidState)) { // the word no longer holds val
+     errno = 11; // EAGAIN
+     return -1;
+--- a/source/pthr.c
++++ b/source/pthr.c
+@@ -373,6 +373,7 @@
+   uintptr_t stack_lo, stack_hi;
+   char name[16];     // pthread_setname_np / prctl(PR_SET_NAME)
+   u64 pending;
++  const uint32_t *waiting_on; // the futex word this thread may be asleep on
+   u64 cpu_last;      // its CPU ticks at the last report (pthr_cpu_report)
+ } ThreadRec;
+ 
+@@ -421,13 +422,58 @@
+ static __thread u64 dispatching;
+ extern void ob_dispatch(int sig);
+ 
++// Collection pauses: from the first stop request (30) to the first restart (24).
++static u64 gc_began, gc_total, gc_longest;
++static unsigned gc_count;
++static void pthr_gc_note(int sig) {
++  u64 now = armGetSystemTick();
++  if (sig == 30 && !gc_began)
++    gc_began = now;
++  else if (sig == 24 && gc_began) {
++    u64 took = now - gc_began;
++    gc_began = 0;
++    gc_total += took;
++    gc_count++;
++    if (took > gc_longest)
++      gc_longest = took;
++  }
++}
++void pthr_gc_report(unsigned *count, float *total_ms, float *longest_ms) {
++  mutexLock(&thr_lock);
++  *count = gc_count;
++  *total_ms = armTicksToNs(gc_total) / 1e6f;
++  *longest_ms = armTicksToNs(gc_longest) / 1e6f;
++  gc_count = gc_total = gc_longest = 0;
++  mutexUnlock(&thr_lock);
++}
++
++// Publish the word before the last check for a request: either this thread sees
++// the request, or the sender sees the word. A request between the check and the
++// kernel's compare still ends with the sleep slice.
++int ob_wait_begin(const uint32_t *word) {
++  if (!current_rec)
++    return 0;
++  __atomic_store_n(&current_rec->waiting_on, word, __ATOMIC_SEQ_CST);
++  return __atomic_load_n(&current_rec->pending, __ATOMIC_SEQ_CST) != 0;
++}
++void ob_wait_end(void) {
++  if (current_rec)
++    __atomic_store_n(&current_rec->waiting_on, NULL, __ATOMIC_RELEASE);
++}
++
+ int ob_signal_thread(pthread_t t, int sig) {
+   if (sig != 0 && sig != 24 && sig != 30) return 22;
+   mutexLock(&thr_lock);
+   ThreadRec *r = t == s_main_rec.thread ? &s_main_rec : find_locked(t);
+   if (r && sig) {
+     if (config.log_all) log_printf("[gc] send %d to %p %s", sig, (void *)t, r->name);
+-    __atomic_fetch_or(&r->pending, 1ull << (sig - 1), __ATOMIC_RELEASE);
++    __atomic_fetch_or(&r->pending, 1ull << (sig - 1), __ATOMIC_SEQ_CST);
++    // Do not leave a stopped world waiting for the sleep slice to run out. The
++    // wake is spurious to the guest, which futex users handle.
++    const uint32_t *word = __atomic_load_n(&r->waiting_on, __ATOMIC_SEQ_CST);
++    if (word)
++      svcSignalToAddress((void *)word, SignalType_Signal, 0, -1);
++    pthr_gc_note(sig);
+   }
+   mutexUnlock(&thr_lock);
+   return r ? 0 : 3;
+--- a/source/bionic_more.c
++++ b/source/bionic_more.c
+@@ -166,6 +166,7 @@
+   }
+   struct timespec dl, now;
+   pthr_deadline_to_realtime(abstime, &dl);
++  int tries = 0;
+   for (;;) {
+     if (sem_trywait_fake(s) == 0)
+       return 0;
+@@ -175,7 +176,9 @@
+       errno = 110; // ETIMEDOUT
+       return -1;
+     }
+-    svcSleepThread(left < 1000000 ? left : 1000000);
++    // The collector waits here for every thread to stop. Check often at first.
++    const int64_t nap = tries++ < 20 ? 100000 : 1000000;
++    svcSleepThread(left < nap ? left : nap);
+   }
+ }
+ 

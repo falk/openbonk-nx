@@ -1,0 +1,195 @@
+--- a/source/config.c
++++ b/source/config.c
+@@ -40,6 +40,7 @@
+   CONFIG_VAR_INT(worker_spin_us); \
+   CONFIG_VAR_INT(gc_headroom_mb); \
+   CONFIG_VAR_INT(large_pages); \
++  CONFIG_VAR_INT(zcull); \
+   CONFIG_VAR_INT(fog_cull); \
+   CONFIG_VAR_FLOAT(lod_bias); \
+   CONFIG_VAR_FLOAT(shadow_distance); \
+@@ -144,6 +145,7 @@
+   c->worker_spin_us = 0;
+   c->gc_headroom_mb = 0;
+   c->large_pages = 0;
++  c->zcull = 0;
+   c->fog_cull = 0;
+   c->lod_bias = 0.6f;
+   c->shadows = 1;
+@@ -335,6 +337,9 @@
+     "# Align the game's code and Unity's heap for large memory pages (1) or not (0).\n"
+     "large_pages %d\n"
+     "\n"
++    "# Let the GPU skip pixels hidden behind what is already drawn (1).\n"
++    "zcull %d\n"
++    "\n"
+     "# Unity's LOD bias held at this (0 = the game's). A lower one draws far\n"
+     "# objects simpler or not at all: less work for the CPU and the GPU\n"
+     "# (1.0 is Unity's usual; try 0.4-0.7).\n"
+@@ -425,7 +430,7 @@
+     "gc_off %d\n"
+     "pd_hwcap %d\n"
+     "fmod_off %d\n",
+-    config.config_version, config.screen_width, config.screen_height, config.docked_1080, config.vsync, config.gfx_mt, config.gfx_jobs, config.main_core, config.job_workers, config.fourth_core, config.srp_batcher, config.skip_depth_texture, config.object_distance, config.fog_cull, config.native_crowd, config.particle_interval, config.lean_scripts, config.fast_dispatch, config.worker_spin_us, config.gc_headroom_mb, config.large_pages, (double)config.lod_bias, config.shadows, (double)config.shadow_distance, config.dynamic_res, (double)config.dynamic_res_min, config.auto_30, (double)config.max_delta, (double)config.fixed_step, config.vsync_wait, config.fps_unlock, config.rumble, config.video_threads, config.video_fast, config.pd_patches, config.fast_atomics, config.audio_update_hz,
++    config.config_version, config.screen_width, config.screen_height, config.docked_1080, config.vsync, config.gfx_mt, config.gfx_jobs, config.main_core, config.job_workers, config.fourth_core, config.srp_batcher, config.skip_depth_texture, config.object_distance, config.fog_cull, config.native_crowd, config.particle_interval, config.lean_scripts, config.fast_dispatch, config.worker_spin_us, config.gc_headroom_mb, config.large_pages, config.zcull, (double)config.lod_bias, config.shadows, (double)config.shadow_distance, config.dynamic_res, (double)config.dynamic_res_min, config.auto_30, (double)config.max_delta, (double)config.fixed_step, config.vsync_wait, config.fps_unlock, config.rumble, config.video_threads, config.video_fast, config.pd_patches, config.fast_atomics, config.audio_update_hz,
+     config.language, config.country, config.shader_log, config.log_all, config.log_jni, config.log_fs,
+     config.log_net, config.log_diag, config.profile, config.dump_threads_at, config.test_script, config.brk_unity, config.boot_extra, config.sample_main, config.capture_at, config.gc_off, config.pd_hwcap, config.fmod_off);
+   fclose(f);
+--- a/source/config.h
++++ b/source/config.h
+@@ -43,6 +43,7 @@
+   int worker_spin_us;    // idle workers watch for work this long before sleeping (wake.h)
+   int gc_headroom_mb;    // initial C# heap: collections start only when it runs out
+   int large_pages;       // 1: images and heap granules aligned so the kernel can use 2 MB pages
++  int zcull;             // 1: hierarchical depth culling on the GPU
+   int fog_cull;         // Stop at 99% fog opacity during gameplay
+   float lod_bias;       // Unity's LOD bias held at this (0 = the game's): lower = simpler/fewer far objects
+   float shadow_distance;// the real-time shadows' distance held at this, metres (0 = the game's)
+--- a/source/main.c
++++ b/source/main.c
+@@ -250,6 +250,7 @@
+ static void setup_vulkan(void) {
+   char p[600];
+   vkdkSetLowMemoryHook(low_memory);
++  vkdkSetZcull(config.zcull == 1);
+   vkdkSetLogCallback(vkdk_log);
+ #ifdef SD_LOG
+   vkdkSetPresentHook(profile_present);
+--- a/vkdk/include/vkdk.h
++++ b/vkdk/include/vkdk.h
+@@ -105,6 +105,9 @@
+ uint64_t vkdkFenceWaitTotalNs(void);
+ // the GPU's busy time on the queue's submissions so far, ns (timestamps around each one's work)
+ uint64_t vkdkGpuBusyTotalNs(void);
++// Hierarchical depth culling (Zcull): tiles hidden behind what is already drawn skip their pixels. Off by default.
++// Call before the device is made.
++void vkdkSetZcull(int on);
+ // Device memory in the blocks made and not yet destroyed (bytes).
+ uint64_t vkdkDeviceMemoryBytes(void);
+ // Called when a block cannot be made even after the blocks waiting to go were let go: the application gives back
+--- a/vkdk/src/vkdk_cmd.cpp
++++ b/vkdk/src/vkdk_cmd.cpp
+@@ -378,6 +378,14 @@
+   }
+ }
+ 
++// Zcull kept the rasterized depth of draws whose shader then wrote another. Forget it before anything tests against it.
++inline void FlushZcull(VkCommandBuffer cb) {
++  if (cb->zcullStale) {
++    dkCmdBufBarrier(cb->cmd, DkBarrier_Fragments, DkInvalidateFlags_Zcull);
++    cb->zcullStale = false;
++  }
++}
++
+ bool PrepareDraw(VkCommandBuffer cb) {
+   const VkPipeline_T* p = cb->graphics;
+   if (!p) {
+@@ -386,6 +394,11 @@
+   FlushBarriers(cb);
+   FlushEpochs(cb);
+   if (cb->boundStatePipeline != p) {
++    if (p->shaderDepth) {
++      cb->zcullStale = true;
++    } else {
++      FlushZcull(cb);
++    }
+     BindPipelineState(cb, p);
+     cb->boundStatePipeline = p;
+     cb->setsDirty[0] = ~0u;
+@@ -564,6 +577,7 @@
+ static VKAPI_ATTR VkResult VKAPI_CALL EndCommandBuffer(VkCommandBuffer cb) {
+   VKDK_TRACE("EndCommandBuffer");
+   FlushBarriers(cb);
++  FlushZcull(cb);
+   cb->list = dkCmdBufFinishList(cb->cmd);
+   cb->recording = false;
+   return VK_SUCCESS;
+@@ -823,6 +837,7 @@
+ 
+ static VKAPI_ATTR void VKAPI_CALL CmdEndRenderPass(VkCommandBuffer cb) {
+   VKDK_TRACE("CmdEndRenderPass");
++  FlushZcull(cb);
+   ResolveSubpass(cb);
+   cb->pass = nullptr;
+   cb->framebuffer = nullptr;
+--- a/vkdk/src/vkdk_core.cpp
++++ b/vkdk/src/vkdk_core.cpp
+@@ -20,6 +20,9 @@
+ #include <cstdio>
+ #include <cstdlib>
+ 
++static int g_zcull;
++extern "C" void vkdkSetZcull(int on) { g_zcull = on; }
++
+ namespace vkdk {
+ 
+ static void (*g_log)(const char*) = nullptr;
+@@ -746,10 +749,10 @@
+   // the depth buffer disagree and whole tiles of geometry that should pass were dropped (MK7: ground, walls and
+   // backgrounds missing or flickering). NVK never enables Zcull. sdmc:/switch/projectdream_nx/vkdk_zcull turns it on again.
+   {
+-    std::FILE* zf = std::fopen("sdmc:/switch/projectdream_nx/vkdk_zcull", "r");
+-    if (zf) {
+-      std::fclose(zf);
+-      Log("device: Zcull on (vkdk_zcull)");
++    // OpenBonk: only shaders that replace their depth break it, and draws with those are followed by an invalidation
++    // (FlushZcull in vkdk_cmd.cpp).
++    if (g_zcull) {
++      Log("device: Zcull on");
+     } else {
+       qm.flags |= DkQueueFlags_DisableZcull;
+     }
+--- a/vkdk/src/vkdk_internal.h
++++ b/vkdk/src/vkdk_internal.h
+@@ -354,6 +354,7 @@
+ };
+ 
+ struct VkShaderModule_T {
++  bool writesDepth = false;  // the fragment shader replaces its depth
+   std::shared_ptr<const vkdk::ShaderSource> source;
+ };
+ 
+@@ -442,6 +443,7 @@
+   uint32_t blendWords[8][7]{};
+   uint32_t blendCount = 0;
+   DkDepthStencilState depthStencil{};
++  bool shaderDepth = false;  // writes depth that Zcull does not see
+   uint8_t stencilFront[3]{}, stencilBack[3]{};  // write mask, reference, compare mask
+   float depthBias[3]{};                         // constant, clamp, slope
+   float blendConstants[4]{};
+@@ -490,6 +492,7 @@
+ }  // namespace vkdk
+ 
+ struct VkCommandBuffer_T {
++  bool zcullStale = false;  // drew with shaderDepth since the last Zcull invalidation
+   // a secondary's render pass and framebuffer as begun (pInheritanceInfo): for the draw census only
+   VkRenderPass inheritPass = nullptr;
+   VkFramebuffer inheritFramebuffer = nullptr;
+--- a/vkdk/src/vkdk_pipeline.cpp
++++ b/vkdk/src/vkdk_pipeline.cpp
+@@ -765,6 +765,14 @@
+       return VK_ERROR_INVALID_SHADER_NV;
+     }
+   } else if (first == 0x07230203u) {
++    // OpExecutionMode (16) with DepthReplacing (12): the shader writes gl_FragDepth.
++    for (size_t at = 5, words = info->codeSize / 4; at < words;) {
++      const uint32_t op = info->pCode[at], length = op >> 16;
++      if (!length || at + length > words || (op & 0xFFFF) == 54) break;  // the first function ends the declarations
++      if ((op & 0xFFFF) == 16 && length >= 3 && info->pCode[at + 2] == 12) m->writesDepth = true;
++      at += length;
++    }
++    if (m->writesDepth) VKDK_LOG_LIMITED(16, "shader module replaces depth");
+     m->source = d->shaders->Builtin(info->pCode, info->codeSize);
+     if (!m->source) {
+       std::string error;
+@@ -1074,6 +1082,10 @@
+     p->depthStencil.depthTestEnable = ds->depthTestEnable;
+     p->depthStencil.depthWriteEnable = ds->depthWriteEnable;
+     p->depthStencil.depthCompareOp = ToDk(ds->depthCompareOp);
++    for (uint32_t i = 0; ds->depthWriteEnable && i < info.stageCount; ++i) {
++      const VkPipelineShaderStageCreateInfo& s = info.pStages[i];
++      if (s.stage == VK_SHADER_STAGE_FRAGMENT_BIT && s.module && s.module->writesDepth) p->shaderDepth = true;
++    }
+     p->depthStencil.stencilTestEnable = ds->stencilTestEnable;
+     p->depthStencil.stencilFrontFailOp = ToDk(ds->front.failOp);
+     p->depthStencil.stencilFrontPassOp = ToDk(ds->front.passOp);

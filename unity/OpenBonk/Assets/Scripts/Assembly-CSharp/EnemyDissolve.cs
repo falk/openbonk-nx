@@ -46,7 +46,7 @@ public class EnemyDissolve : MonoBehaviour
 
 	public void Reset()
 	{
-#if UNITY_ANDROID && !UNITY_EDITOR
+#if UNITY_ANDROID && !UNITY_EDITOR && !OPENBONK_SWITCH
 		// Some Android GLES drivers fail to draw the instanced dissolve
 		// variant. Per-renderer property blocks still work without batching.
 		if (dissolveMaterial != null) dissolveMaterial.enableInstancing = false;

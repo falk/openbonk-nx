@@ -1,0 +1,163 @@
+--- a/vkdk/src/vkdk_cmd.cpp
++++ b/vkdk/src/vkdk_cmd.cpp
+@@ -772,6 +772,102 @@
+   }
+ }
+ 
++// ---- render pass times (vkdkTimePasses)
++
++namespace {
++constexpr uint32_t kPassFrames = 8, kPassSlots = 64;
++struct PassInfo {
++  uint32_t width, height;
++  int color, colors, depth;
++};
++struct PassTotal {
++  uint64_t ns = 0, count = 0;
++};
++bool g_timePasses = false;
++DkMemBlock g_passBlock = nullptr;
++PassInfo g_passInfo[kPassFrames][kPassSlots];
++std::atomic<uint32_t> g_passFrame{0}, g_passCount[kPassFrames];
++std::mutex g_passMutex;
++std::map<std::string, PassTotal> g_passTotals;
++uint64_t g_passPresents = 0;
++
++void PassBegin(VkCommandBuffer cb, VkRenderPass pass, VkFramebuffer fb) {
++  cb->passSlot = -1;
++  if (!g_timePasses) return;
++  {
++    std::lock_guard<std::mutex> lock(g_passMutex);
++    if (!g_passBlock) {
++      g_passBlock = cb->device->MakeBlock(AlignUp(kPassFrames * kPassSlots * 32, DK_MEMBLOCK_ALIGNMENT),
++                                          DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached, "pass times");
++      if (!g_passBlock) return;
++      memset(dkMemBlockGetCpuAddr(g_passBlock), 0, kPassFrames * kPassSlots * 32);
++    }
++  }
++  const uint32_t frame = g_passFrame.load(std::memory_order_acquire) % kPassFrames;
++  const uint32_t n = g_passCount[frame].fetch_add(1);
++  if (n >= kPassSlots) return;
++  PassInfo& p = g_passInfo[frame][n];
++  p.width = fb->width;
++  p.height = fb->height;
++  p.colors = int(pass->colorCount);
++  p.color = pass->colorCount && pass->colorRefs[0] != VK_ATTACHMENT_UNUSED ? int(pass->attachments[pass->colorRefs[0]].format) : 0;
++  p.depth = pass->depthRef != VK_ATTACHMENT_UNUSED ? int(pass->attachments[pass->depthRef].format) : 0;
++  cb->passSlot = int(frame * kPassSlots + n);
++  dkCmdBufReportCounter(cb->cmd, DkCounter_Timestamp, dkMemBlockGetGpuAddr(g_passBlock) + cb->passSlot * 32);
++}
++void PassEnd(VkCommandBuffer cb) {
++  if (cb->passSlot < 0) return;
++  dkCmdBufReportCounter(cb->cmd, DkCounter_Timestamp, dkMemBlockGetGpuAddr(g_passBlock) + cb->passSlot * 32 + 16);
++  cb->passSlot = -1;
++}
++}  // namespace
++
++void vkdk::PassTimesPresent() {
++  if (!g_timePasses || !g_passBlock) return;
++  std::lock_guard<std::mutex> lock(g_passMutex);
++  const uint32_t next = g_passFrame.load() + 1;
++  // The slots about to be reused were recorded kPassFrames - 1 presents ago.
++  const uint32_t frame = next % kPassFrames;
++  uint8_t* cpu = static_cast<uint8_t*>(dkMemBlockGetCpuAddr(g_passBlock)) + frame * kPassSlots * 32;
++  const uint32_t n = std::min(g_passCount[frame].load(), kPassSlots);
++  for (uint32_t i = 0; i < n; ++i) {
++    uint64_t begin, end;
++    memcpy(&begin, cpu + i * 32 + 8, 8);
++    memcpy(&end, cpu + i * 32 + 24, 8);
++    if (!begin || end < begin) continue;
++    const PassInfo& p = g_passInfo[frame][i];
++    char key[96];
++    snprintf(key, sizeof(key), "%ux%u color=%d x%d depth=%d", p.width, p.height, p.color, p.colors, p.depth);
++    PassTotal& t = g_passTotals[key];
++    t.ns += (end - begin) * 625 / 384;
++    t.count++;
++  }
++  memset(cpu, 0, kPassSlots * 32);
++  g_passCount[frame] = 0;
++  g_passPresents++;
++  g_passFrame.store(next, std::memory_order_release);
++}
++extern "C" void vkdkTimePasses(int on) { g_timePasses = on != 0; }
++extern "C" void vkdkReportPasses(void (*line)(const char* text)) {
++  std::vector<std::pair<std::string, PassTotal>> rows;
++  uint64_t presents;
++  {
++    std::lock_guard<std::mutex> lock(g_passMutex);
++    rows.assign(g_passTotals.begin(), g_passTotals.end());
++    presents = g_passPresents;
++    g_passTotals.clear();
++    g_passPresents = 0;
++  }
++  std::sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) { return a.second.ns > b.second.ns; });
++  for (const auto& r : rows) {
++    if (!presents) break;
++    char text[200];
++    snprintf(text, sizeof(text), "%s per_frame=%.2f ms=%.3f", r.first.c_str(), double(r.second.count) / presents,
++             double(r.second.ns) / 1e6 / presents);
++    line(text);
++  }
++}
++
+ static VKAPI_ATTR void VKAPI_CALL CmdBeginRenderPass(VkCommandBuffer cb, const VkRenderPassBeginInfo* info,
+                                                      VkSubpassContents) {
+   VKDK_TRACE("CmdBeginRenderPass");
+@@ -780,6 +876,8 @@
+   cb->pass = pass;
+   cb->framebuffer = fb;
+   cb->subpass = 0;
++  FlushBarriers(cb);
++  PassBegin(cb, pass, fb);
+   BindSubpassTargets(cb, 0);
+   cb->targetWidth = fb->width;
+   cb->targetHeight = fb->height;
+@@ -839,6 +937,7 @@
+   VKDK_TRACE("CmdEndRenderPass");
+   FlushZcull(cb);
+   ResolveSubpass(cb);
++  PassEnd(cb);
+   cb->pass = nullptr;
+   cb->framebuffer = nullptr;
+   cb->subpass = 0;
+--- a/vkdk/src/vkdk_internal.h
++++ b/vkdk/src/vkdk_internal.h
+@@ -492,6 +492,7 @@
+ }  // namespace vkdk
+ 
+ struct VkCommandBuffer_T {
++  int passSlot = -1;  // this pass's timestamps (vkdkTimePasses)
+   bool zcullStale = false;  // drew with shaderDepth since the last Zcull invalidation
+   // a secondary's render pass and framebuffer as begun (pInheritanceInfo): for the draw census only
+   VkRenderPass inheritPass = nullptr;
+@@ -584,6 +585,7 @@
+ // Diagnostic switches (Dekopon-32 round k): a file sdmc:/switch/dekopon32/<name> turns one on; vkdk_safe turns on
+ // every switch marked safe. Read once, logged.
+ bool DebugSwitch(const char* name, bool partOfSafe);
++void PassTimesPresent();  // one more frame shown: read back the timestamps of an older one
+ bool FormatSwizzle(VkFormat format, DkImageSwizzle out[4]);
+ 
+ // vkdk_pipeline.cpp
+--- a/vkdk/src/vkdk_wsi.cpp
++++ b/vkdk/src/vkdk_wsi.cpp
+@@ -347,6 +347,7 @@
+         r = VK_ERROR_OUT_OF_DATE_KHR;
+       }
+     }
++    if (sc->dk && i == 0) PassTimesPresent();
+     if (sc->dk && i == 0 && g_presentHook) {
+       g_presentHook(sc->width, sc->height);
+     }
+--- a/vkdk/include/vkdk.h
++++ b/vkdk/include/vkdk.h
+@@ -108,6 +108,10 @@
+ // Hierarchical depth culling (Zcull): tiles hidden behind what is already drawn skip their pixels. Off by default.
+ // Call before the device is made.
+ void vkdkSetZcull(int on);
++// Measurement: GPU time of each render pass, by target size and format. Turn on before drawing starts. Report hands
++// one line per kind of pass since the last report to the callback, most expensive first.
++void vkdkTimePasses(int on);
++void vkdkReportPasses(void (*line)(const char* text));
+ // Device memory in the blocks made and not yet destroyed (bytes).
+ uint64_t vkdkDeviceMemoryBytes(void);
+ // Called when a block cannot be made even after the blocks waiting to go were let go: the application gives back

@@ -21,6 +21,12 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Weapons
 		private static readonly Dictionary<Type, Collider[]> buffers = new Dictionary<Type, Collider[]>();
 
 		private static readonly object nullType = typeof(object);
+#if OPENBONK_SWITCH
+		[System.Runtime.InteropServices.DllImport("libc")]
+		private static extern int ob_enemy_sphere_query(int tick, float cx, float cy, float cz, float radius, int[] outIdx, int maxOut);
+
+		private static readonly int[] switchQueryIdx = new int[EnemyManager.maxNumEnemiesPooled + 1];
+#endif
 
 		public static void Init()
 		{
@@ -46,7 +52,7 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Weapons
 				buffer = new Collider[EnemyManager.maxNumEnemiesPooled + 1];
 				buffers[ownerType] = buffer;
 			}
-			for (int i = 0; i < count; i++) buffer[i] = enemies[i];
+			if (count > 0) Array.Copy(enemies, buffer, count);
 			return count;
 		}
 
@@ -69,7 +75,33 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Weapons
 		{
 			if (!currentBufferContainer.IsEqual(position, MyTime.time, range))
 			{
-				currentBufferCount = Physics.OverlapSphereNonAlloc(position, range, enemyBuffer, GameManager.Instance.whatIsEnemy, QueryTriggerInteraction.Ignore);
+				int count = -1;
+#if OPENBONK_SWITCH
+				var manager = EnemyManager.Instance;
+				if (manager != null)
+				{
+					int q = ob_enemy_sphere_query(MyTime.tick, position.x, position.y, position.z, range, switchQueryIdx, enemyBuffer.Length);
+					if (q >= 0)
+					{
+						var buf = manager.UpdateBuffer;
+						int bufCount = buf.Count;
+						count = 0;
+						for (int i = 0; i < q; i++)
+						{
+							int idx = switchQueryIdx[i];
+							if ((uint)idx < (uint)bufCount)
+							{
+								Enemy e = buf[idx];
+								if (e != null && e.collider != null && e.collider.enabled)
+									enemyBuffer[count++] = e.collider;
+							}
+						}
+					}
+				}
+#endif
+				if (count < 0)
+					count = Physics.OverlapSphereNonAlloc(position, range, enemyBuffer, GameManager.Instance.whatIsEnemy, QueryTriggerInteraction.Ignore);
+				currentBufferCount = count;
 				currentBufferContainer.Set(position, MyTime.time, range);
 			}
 			enemies = enemyBuffer;
@@ -116,19 +148,23 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Weapons
 
 		private static Enemy GetClosestEnemy(Collider[] colliders, int count, Vector3 pos, bool useVision, GameObject exceptObject)
 		{
+			if (count == 0) return null;
+			EnemyManager manager = EnemyManager.Instance;
+			int obstructionMask = useVision ? GameManager.Instance.whatIsProjectileObstruction.value : 0;
+			bool hasException = exceptObject != null;
 			float bestDistance = float.MaxValue;
 			Enemy best = null;
 			for (int i = 0; i < count; i++)
 			{
 				Collider collider = colliders[i];
-				if (!collider || collider.gameObject == exceptObject || !EnemyManager.Instance.GetEnemy(collider, out Enemy enemy) || enemy.IsDeadOrDyingNextFrame()) continue;
+				if (!collider || (hasException && collider.gameObject == exceptObject) || !manager.GetEnemy(collider, out Enemy enemy) || enemy.IsDeadOrDyingNextFrame()) continue;
 				Vector3 offset = enemy.GetCenterPosition() - pos;
 				float distanceSqr = offset.sqrMagnitude;
 				if (distanceSqr >= bestDistance) continue;
 				if (useVision)
 				{
 					float distance = Mathf.Sqrt(distanceSqr);
-					if (distance < 0.001f || Physics.Raycast(pos, offset.normalized, distance, GameManager.Instance.whatIsProjectileObstruction, QueryTriggerInteraction.Ignore)) continue;
+					if (distance < 0.001f || Physics.Raycast(pos, offset / distance, distance, obstructionMask, QueryTriggerInteraction.Ignore)) continue;
 				}
 				best = enemy;
 				bestDistance = distanceSqr;
@@ -139,16 +175,19 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Weapons
 		private static Enemy GetRandomEnemy(Collider[] colliders, int count, Vector3 pos, bool useVision, GameObject exceptObject)
 		{
 			if (count == 0) return null;
+			EnemyManager manager = EnemyManager.Instance;
+			int obstructionMask = useVision ? GameManager.Instance.whatIsProjectileObstruction.value : 0;
+			bool hasException = exceptObject != null;
 			int start = UnityEngine.Random.Range(0, count);
 			for (int i = 0; i < count; i++)
 			{
 				Collider collider = colliders[(start + i) % count];
-				if (!collider || collider.gameObject == exceptObject || !EnemyManager.Instance.GetEnemy(collider, out Enemy enemy) || enemy.IsDeadOrDyingNextFrame()) continue;
+				if (!collider || (hasException && collider.gameObject == exceptObject) || !manager.GetEnemy(collider, out Enemy enemy) || enemy.IsDeadOrDyingNextFrame()) continue;
 				if (useVision)
 				{
 					Vector3 offset = enemy.GetCenterPosition() - pos;
 					float distance = offset.magnitude;
-					if (distance < 0.001f || Physics.Raycast(pos, offset.normalized, distance, GameManager.Instance.whatIsProjectileObstruction, QueryTriggerInteraction.Ignore)) continue;
+					if (distance < 0.001f || Physics.Raycast(pos, offset / distance, distance, obstructionMask, QueryTriggerInteraction.Ignore)) continue;
 				}
 				return enemy;
 			}

@@ -25,7 +25,13 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Weapons
 
 		private static DamageContainer otherDc = new DamageContainer(0f, "");
 
+		private static DamageContainer chainBounceDc = new DamageContainer(0f, "");
+
 		private static List<int> availableIndexes = new List<int>();
+
+		private static readonly HashSet<GameObject> chainVisited = new HashSet<GameObject>();
+
+		private static readonly List<Vector3> chainPositions = new List<Vector3>(16);
 
 		public static DamageContainer GetDamageContainer(WeaponBase weaponBase, ProjectileBase projectile, Enemy enemy, Vector3 direction, float forceDamage = -1f)
 		{
@@ -208,28 +214,38 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Weapons
 
 		private static void ChainLightning(Enemy initialEnemy, int numBounces, float bounceRange, DamageContainer sourceDc, float bounceProcCoefficient, Color? tint)
 		{
-			var visited = new HashSet<GameObject> { initialEnemy.gameObject };
+			chainVisited.Clear();
+			chainVisited.Add(initialEnemy.gameObject);
 			Vector3 position = initialEnemy.GetCenterPosition();
-			var positions = new List<Vector3> { position };
+			chainPositions.Clear();
+			chainPositions.Add(position);
 			float damage = sourceDc.damage * 0.5f;
+			var enemyManager = Assets.Scripts.Managers.EnemyManager.Instance;
 			for (int bounce = 0; bounce < numBounces; bounce++)
 			{
 				int count = EnemyTargeting.GetEnemiesInRadiusSafe(null, position, bounceRange, out Collider[] candidates);
-				var indexes = new List<int>();
-				for (int i = 0; i < count; i++) if (candidates[i] != null && !visited.Contains(candidates[i].gameObject)) indexes.Add(i);
-				if (indexes.Count == 0) break;
-				int selected = indexes[UnityEngine.Random.Range(0, indexes.Count)];
-				if (!Assets.Scripts.Managers.EnemyManager.Instance.GetEnemy(candidates[selected], out Enemy target)) break;
+				availableIndexes.Clear();
+				for (int i = 0; i < count; i++)
+				{
+					Collider c = candidates[i];
+					if (c != null && !chainVisited.Contains(c.gameObject)) availableIndexes.Add(i);
+				}
+				if (availableIndexes.Count == 0) break;
+				int selected = availableIndexes[UnityEngine.Random.Range(0, availableIndexes.Count)];
+				if (!enemyManager.GetEnemy(candidates[selected], out Enemy target)) break;
 				position = target.GetCenterPosition();
-				positions.Add(position);
-				var bounceDc = new DamageContainer(bounceProcCoefficient, sourceDc.damageSource) { damage = damage, enemy = target, element = EElement.Lightning };
-				target.DamageFromPlayerOther(bounceDc);
-				visited.Add(target.gameObject);
+				chainPositions.Add(position);
+				chainBounceDc.Reuse(bounceProcCoefficient, sourceDc.damageSource);
+				chainBounceDc.damage = damage;
+				chainBounceDc.enemy = target;
+				chainBounceDc.element = EElement.Lightning;
+				target.DamageFromPlayerOther(chainBounceDc);
+				chainVisited.Add(target.gameObject);
 			}
-			if (positions.Count > 1)
+			if (chainPositions.Count > 1)
 			{
 				GameObject effect = PoolManager.Instance.chainLightningPool.Get();
-				if (effect != null) { if (tint.HasValue) OpenBonkLightningAppearance.Apply(effect, tint, null); effect.GetComponent<ChainLightning>().Set(positions); }
+				if (effect != null) { if (tint.HasValue) OpenBonkLightningAppearance.Apply(effect, tint, null); effect.GetComponent<ChainLightning>().Set(chainPositions); }
 			}
 		}
 	}

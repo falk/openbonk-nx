@@ -1,0 +1,24 @@
+# Debug smoke test. Start after first-launch warning has been acknowledged.
+# Use an isolated emulator profile. Starting a run can update save data.
+45 press A
+51 press A
+55 press A
+59 press A
+63 press A
+67 press A
+71 press A
+75 press A
+100 stick 0 1 4
+108 rstick 0.6 0 1
+96 census 10
+98 hold R 0.4
+104 census 10
+114 press A
+117 press A
+120 press A
+123 press A
+126 press A
+129 press A
+132 hold ZR 2
+138 stick 0.5 0.6 5
+145 census 10

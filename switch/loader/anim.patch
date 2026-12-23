@@ -1,0 +1,11 @@
+--- a/source/main.c
++++ b/source/main.c
+@@ -600,6 +600,8 @@
+     if (config.fast_dispatch == 1) ob_script_dispatch(bonk_playing());
+     extern void ob_lean(int);
+     if (config.lean_scripts == 1) ob_lean(bonk_playing());
++    extern void ob_anim(int);
++    if (config.lean_scripts == 1) ob_anim(bonk_playing());
+     extern void ob_particles(int);
+     if (config.particle_interval == 2) ob_particles(bonk_playing());
+     extern void ob_crowd(int);

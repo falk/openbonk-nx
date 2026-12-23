@@ -43,6 +43,8 @@ namespace Assets.Scripts.Managers
 
 		private readonly List<Enemy> enemyUpdateBuffer = new List<Enemy>();
 
+		internal List<Enemy> UpdateBuffer => enemyUpdateBuffer;
+
 		private float zoomValue;
 
 		private float currentValue;
@@ -166,16 +168,22 @@ namespace Assets.Scripts.Managers
 		private void FixedUpdate()
 		{
 			if (GameManager.Instance.GetAliveTime() <= 0f || MyTime.paused) return;
+			bool refreshed = false;
 			if (MyTime.time >= nextDebuffTickTime)
 			{
 				nextDebuffTickTime = MyTime.time + DebuffUtility.debuffCooldownSeconds;
+				int countBefore = numEnemies;
 				enemyUpdateBuffer.Clear();
 				enemyUpdateBuffer.AddRange(enemies.Values);
-				foreach (Enemy enemy in enemyUpdateBuffer) enemy.DebuffTick();
+				for (int i = 0; i < enemyUpdateBuffer.Count; i++) enemyUpdateBuffer[i].DebuffTick();
+				refreshed = numEnemies == countBefore;
 			}
-			enemyUpdateBuffer.Clear();
-			enemyUpdateBuffer.AddRange(enemies.Values);
-			foreach (Enemy enemy in enemyUpdateBuffer) enemy.MyFixedUpdate();
+			if (!refreshed)
+			{
+				enemyUpdateBuffer.Clear();
+				enemyUpdateBuffer.AddRange(enemies.Values);
+			}
+			for (int i = 0; i < enemyUpdateBuffer.Count; i++) enemyUpdateBuffer[i].MyFixedUpdate();
 			if (enabledWaves) summonerController.Tick();
 		}
 

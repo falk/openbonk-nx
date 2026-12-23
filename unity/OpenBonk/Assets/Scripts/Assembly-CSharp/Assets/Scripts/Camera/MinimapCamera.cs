@@ -36,9 +36,17 @@ namespace Assets.Scripts.Camera
 
 		private Dictionary<Enemy, GameObject> enemyIconDictionary = new Dictionary<Enemy, GameObject>();
 
+#if OPENBONK_SWITCH
+		private int switchMinimapFrame;
+#endif
+
 		private void Start()
 		{
 			OpenBonkMinimapPolicy.Apply(minimapCamera);
+#if OPENBONK_SWITCH
+			if (minimapCamera != null)
+				minimapCamera.enabled = false;
+#endif
 			TryFindBossSpawner();
 			Invoke(nameof(TryFindBossSpawner), 2f);
 			Invoke(nameof(TryFindBossSpawner), 5f);
@@ -93,9 +101,20 @@ namespace Assets.Scripts.Camera
 						DynamicOrientation();
 					else StaticOrientation();
 				}
+#if OPENBONK_SWITCH
+				if ((++switchMinimapFrame % 3) == 0)
+				{
+					TrySpotBossSpawner();
+					UpdateArrows();
+					UpdateEnemyMinimapIcons();
+					if (minimapCamera.gameObject.activeInHierarchy)
+						minimapCamera.Render();
+				}
+#else
 				TrySpotBossSpawner();
 				UpdateArrows();
 				UpdateEnemyMinimapIcons();
+#endif
 				lastRotation = transform.rotation;
 			}
 		}

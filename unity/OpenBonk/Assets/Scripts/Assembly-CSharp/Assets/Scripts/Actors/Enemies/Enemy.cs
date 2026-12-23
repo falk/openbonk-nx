@@ -380,7 +380,9 @@ namespace Assets.Scripts.Actors.Enemies
 				maxStayAtDistance = enemyData.maxStayAtDistance * distanceScale;
 				startTeleportThresholdDistance = maxStayAtDistance * 1.5f;
 			}
-			debuffCounts = new Dictionary<EDebuff, int> { [EDebuff.Stun] = 0, [EDebuff.Freeze] = 0 };
+			if (debuffCounts == null) debuffCounts = new Dictionary<EDebuff, int>(2);
+			debuffCounts[EDebuff.Stun] = 0;
+			debuffCounts[EDebuff.Freeze] = 0;
 			CheckStatusSymbols();
 			A_EnemySpawned?.Invoke(this);
 			if (IsBoss()) A_TargetOfInterestSpawn?.Invoke(this);
@@ -683,11 +685,11 @@ namespace Assets.Scripts.Actors.Enemies
 			if (IsElite()) dc.damage *= PlayerStats.GetStat(EStat.EliteDamageMultiplier);
 			if (HasDebuff(EDebuff.Echo)) { echoDamage += dc.damage; return; }
 			if (armor > 0f && (dc.flags & DcFlags.BypassAll) != DcFlags.BypassAll) dc.damage *= 1f - armor;
-#if UNITY_ANDROID || UNITY_EDITOR
+#if (UNITY_ANDROID && !OPENBONK_SWITCH) || UNITY_EDITOR
 			float previousHp = hp;
 #endif
 			hp = controlHp = Mathf.Clamp(hp - dc.damage, 0f, float.MaxValue);
-#if UNITY_ANDROID && !UNITY_EDITOR
+#if UNITY_ANDROID && !UNITY_EDITOR && !OPENBONK_SWITCH
 			if (weaponDamage) AndroidRunMetricsHud.OnDamage(previousHp - hp);
 #elif UNITY_EDITOR
 			if (weaponDamage) OpenBonkRunMetrics.AddDamage(MyTime.time, previousHp - hp);
@@ -881,8 +883,15 @@ namespace Assets.Scripts.Actors.Enemies
 
 		public void ClearAllDebuffs()
 		{
-			foreach (EnemyDebuff debuff in new List<EnemyDebuff>(debuffs.Values))
-				RemoveDebuff(debuff.GetDebuffType(), true);
+			if (debuffs.Count > 0)
+			{
+				debuffTickBuffer ??= new List<EnemyDebuff>(debuffs.Count);
+				debuffTickBuffer.Clear();
+				debuffTickBuffer.AddRange(debuffs.Values);
+				for (int i = 0; i < debuffTickBuffer.Count; i++)
+					RemoveDebuff(debuffTickBuffer[i].GetDebuffType(), true);
+				debuffTickBuffer.Clear();
+			}
 			debuffs.Clear();
 			debuffsToAdd.Clear();
 			debuffsToRemove.Clear();

@@ -81,7 +81,7 @@ public class PlayerCamera : MonoBehaviour
 		float fov = (int)SaveManager.Instance.config.cfVideoSettings.fov;
 		camera.fieldOfView = fov;
 		deathCamera.fieldOfView = fov;
-#if UNITY_ANDROID && !UNITY_EDITOR
+#if UNITY_ANDROID && !UNITY_EDITOR && !OPENBONK_SWITCH
 		// Water and lava use the scene depth for their shore and intersection colors.
 		camera.depthTextureMode |= DepthTextureMode.Depth;
 #endif
@@ -103,7 +103,17 @@ public class PlayerCamera : MonoBehaviour
 	private void AdjustCameraFar()
 	{
 		if (camera != null && MapController.currentStage != null)
+		{
+#if OPENBONK_SWITCH
+			camera.farClipPlane = Mathf.Min(MapController.currentStage.farClipPlane, 450f);
+			if (MapController.currentStage.waterMaterial != null)
+				camera.depthTextureMode |= DepthTextureMode.Depth;
+			else
+				camera.depthTextureMode &= ~DepthTextureMode.Depth;
+#else
 			camera.farClipPlane = MapController.currentStage.farClipPlane;
+#endif
+		}
 	}
 
 	public ECameraState GetCameraState()
@@ -226,8 +236,23 @@ public class PlayerCamera : MonoBehaviour
 		return targetDistance;
 	}
 
+#if OPENBONK_SWITCH
+	private static readonly RaycastHit[] switchSphereHits = new RaycastHit[32];
+#endif
+
 	private static float LimitDistanceForObstacles(Ray ray, float radius, float distance, int mask, float targetDistance)
 	{
+#if OPENBONK_SWITCH
+		int count = Physics.SphereCastNonAlloc(ray, radius, switchSphereHits, distance, mask);
+		for (int i = 0; i < count; i++)
+		{
+			RaycastHit hit = switchSphereHits[i];
+			Collider collider = hit.collider;
+			if (collider.CompareTag("CameraFade") || collider.CompareTag("CameraIgnore") ||
+				collider.CompareTag("Ignore") || collider.isTrigger || collider.CompareTag("Interactable")) continue;
+			if (hit.distance < targetDistance) targetDistance = hit.distance;
+		}
+#else
 		foreach (RaycastHit hit in Physics.SphereCastAll(ray, radius, distance, mask))
 		{
 			Collider collider = hit.collider;
@@ -235,14 +260,24 @@ public class PlayerCamera : MonoBehaviour
 				collider.CompareTag("Ignore") || collider.isTrigger || collider.CompareTag("Interactable")) continue;
 			if (hit.distance < targetDistance) targetDistance = hit.distance;
 		}
+#endif
 		return targetDistance;
 	}
 
 	private void CheckFadeObjects(Ray ray, float distance, float radius)
 	{
 		ray.origin += ray.direction * (radius + 0.25f);
+#if OPENBONK_SWITCH
+		int count = Physics.SphereCastNonAlloc(ray, radius, switchSphereHits, distance + radius, GameManager.Instance.whatIsCameraCollision);
+		for (int i = 0; i < count; i++)
+		{
+			Collider c = switchSphereHits[i].collider;
+			if (c.CompareTag("CameraFade")) A_CameraFadeObjectEnter?.Invoke(c.gameObject);
+		}
+#else
 		foreach (RaycastHit hit in Physics.SphereCastAll(ray, radius, distance + radius, GameManager.Instance.whatIsCameraCollision))
 			if (hit.collider.CompareTag("CameraFade")) A_CameraFadeObjectEnter?.Invoke(hit.collider.gameObject);
+#endif
 	}
 
 	public void DeathCamera()

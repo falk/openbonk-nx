@@ -1,0 +1,141 @@
+--- a/source/config.c
++++ b/source/config.c
+@@ -39,6 +39,7 @@
+   CONFIG_VAR_INT(fast_dispatch); \
+   CONFIG_VAR_INT(worker_spin_us); \
+   CONFIG_VAR_INT(gc_headroom_mb); \
++  CONFIG_VAR_INT(large_pages); \
+   CONFIG_VAR_INT(fog_cull); \
+   CONFIG_VAR_FLOAT(lod_bias); \
+   CONFIG_VAR_FLOAT(shadow_distance); \
+@@ -142,6 +143,7 @@
+   c->fast_dispatch = 0;
+   c->worker_spin_us = 0;
+   c->gc_headroom_mb = 0;
++  c->large_pages = 0;
+   c->fog_cull = 0;
+   c->lod_bias = 0.6f;
+   c->shadows = 1;
+@@ -330,6 +332,9 @@
+     "# Extra memory for the C# heap in MB (0-512). More makes collection pauses rarer.\n"
+     "gc_headroom_mb %d\n"
+     "\n"
++    "# Align the game's code and Unity's heap for large memory pages (1) or not (0).\n"
++    "large_pages %d\n"
++    "\n"
+     "# Unity's LOD bias held at this (0 = the game's). A lower one draws far\n"
+     "# objects simpler or not at all: less work for the CPU and the GPU\n"
+     "# (1.0 is Unity's usual; try 0.4-0.7).\n"
+@@ -420,7 +425,7 @@
+     "gc_off %d\n"
+     "pd_hwcap %d\n"
+     "fmod_off %d\n",
+-    config.config_version, config.screen_width, config.screen_height, config.docked_1080, config.vsync, config.gfx_mt, config.gfx_jobs, config.main_core, config.job_workers, config.fourth_core, config.srp_batcher, config.skip_depth_texture, config.object_distance, config.fog_cull, config.native_crowd, config.particle_interval, config.lean_scripts, config.fast_dispatch, config.worker_spin_us, config.gc_headroom_mb, (double)config.lod_bias, config.shadows, (double)config.shadow_distance, config.dynamic_res, (double)config.dynamic_res_min, config.auto_30, (double)config.max_delta, (double)config.fixed_step, config.vsync_wait, config.fps_unlock, config.rumble, config.video_threads, config.video_fast, config.pd_patches, config.fast_atomics, config.audio_update_hz,
++    config.config_version, config.screen_width, config.screen_height, config.docked_1080, config.vsync, config.gfx_mt, config.gfx_jobs, config.main_core, config.job_workers, config.fourth_core, config.srp_batcher, config.skip_depth_texture, config.object_distance, config.fog_cull, config.native_crowd, config.particle_interval, config.lean_scripts, config.fast_dispatch, config.worker_spin_us, config.gc_headroom_mb, config.large_pages, (double)config.lod_bias, config.shadows, (double)config.shadow_distance, config.dynamic_res, (double)config.dynamic_res_min, config.auto_30, (double)config.max_delta, (double)config.fixed_step, config.vsync_wait, config.fps_unlock, config.rumble, config.video_threads, config.video_fast, config.pd_patches, config.fast_atomics, config.audio_update_hz,
+     config.language, config.country, config.shader_log, config.log_all, config.log_jni, config.log_fs,
+     config.log_net, config.log_diag, config.profile, config.dump_threads_at, config.test_script, config.brk_unity, config.boot_extra, config.sample_main, config.capture_at, config.gc_off, config.pd_hwcap, config.fmod_off);
+   fclose(f);
+--- a/source/config.h
++++ b/source/config.h
+@@ -42,6 +42,7 @@
+   int fast_dispatch;     // 1: cheaper engine helpers around script calls (dispatch.c)
+   int worker_spin_us;    // idle workers watch for work this long before sleeping (wake.h)
+   int gc_headroom_mb;    // initial C# heap: collections start only when it runs out
++  int large_pages;       // 1: images and heap granules aligned so the kernel can use 2 MB pages
+   int fog_cull;         // Stop at 99% fog opacity during gameplay
+   float lod_bias;       // Unity's LOD bias held at this (0 = the game's): lower = simpler/fewer far objects
+   float shadow_distance;// the real-time shadows' distance held at this, metres (0 = the game's)
+--- a/source/so_util.c
++++ b/source/so_util.c
+@@ -54,6 +54,7 @@
+ #include <malloc.h>
+ #include <elf.h>
+ 
++#include "config.h"
+ #include "so_util.h"
+ #include "error.h"
+ #include "log.h"
+@@ -494,6 +495,22 @@
+   load_hook = hook;
+ }
+ 
++// The kernel maps memory with 2 MB or 64 KB pages only where the source and the
++// destination have the same offset in such a page. Page-aligned images end up
++// on 4 KB pages: 80 MB of game code then needs 20000 translations, and the CPU
++// holds about a thousand.
++#define BIG_PAGE 0x200000ul
++static size_t image_align(size_t size) {
++  return config.large_pages && size >= BIG_PAGE ? BIG_PAGE : PAGE;
++}
++// Backing for a part of an image that starts at offset at from its base. Kept
++// for the life of the module, like every mapped source here.
++static void *image_source(size_t size, size_t at) {
++  const size_t big = image_align(size), lead = at & (big - 1);
++  uint8_t *block = memalign(big, size + lead);
++  return block ? block + lead : NULL;
++}
++
+ void so_set_patchable(const char *name) {
+   if (num_patchable < MAX_PATCHABLE)
+     snprintf(patchable[num_patchable++], sizeof(patchable[0]), "%s", name);
+@@ -1322,7 +1339,10 @@
+ 
+   // their stubs go in the pages just below the image
+   virtmemLock();
+-  m->svc_base = (uintptr_t)virtmemFindCodeMemory(m->svc_size + m->size, PAGE);
++  const size_t big = image_align(m->size);
++  m->svc_base = (uintptr_t)virtmemFindCodeMemory(m->svc_size + m->size + (big > PAGE ? big : 0), PAGE);
++  if (m->svc_base && big > PAGE) // align the image itself. The stubs stay just below it.
++    m->svc_base = ALIGN_MEM(m->svc_base + m->svc_size, big) - m->svc_size;
+   m->base_rsv = m->svc_base ? virtmemAddReservation((void *)m->svc_base, m->svc_size + m->size)
+                             : NULL;
+   virtmemUnlock();
+@@ -1540,7 +1560,7 @@
+ }
+ 
+ static int finalize_fixed(so_module *m) {
+-  void *src = memalign(PAGE, m->size);
++  void *src = image_source(m->size, 0);
+   if (!src) {
+     set_error("out of memory mapping %s", m->soname);
+     return -1;
+@@ -1638,7 +1658,7 @@
+   if (!is_patchable(m) && plain_mapping_holds())
+     return finalize_fixed(m);
+   if (m->text_size) {
+-    void *code_src = memalign(PAGE, m->text_size);
++    void *code_src = image_source(m->text_size, 0);
+     if (!code_src) {
+       set_error("out of memory mapping %s", m->soname);
+       return -1;
+@@ -1655,7 +1675,7 @@
+   }
+   if (m->size > m->text_size) {
+     const u64 len = m->size - m->text_size;
+-    void *data_src = memalign(PAGE, len);
++    void *data_src = image_source(len, m->text_size);
+     if (!data_src) {
+       set_error("out of memory mapping %s", m->soname);
+       return -1;
+--- a/source/vmem.c
++++ b/source/vmem.c
+@@ -29,6 +29,7 @@
+ #include <string.h>
+ #include <switch.h>
+ 
++#include "config.h"
+ #include "log.h"
+ #include "so_util.h"
+ #include "vmem.h"
+@@ -152,9 +153,9 @@
+   for (uintptr_t g = (a - r->lo) / GRAN; g < (e - r->lo + GRAN - 1) / GRAN && (int)g < r->ngran; g++) {
+     if (r->backing[g])
+       continue;
+-    void *mem = memalign(0x1000, GRAN);
++    void *mem = memalign(config.large_pages ? 0x200000 : 0x1000, GRAN);
+     if (!mem && trim_locked()) // (the granules nothing uses any more, given back first)
+-      mem = memalign(0x1000, GRAN);
++      mem = memalign(config.large_pages ? 0x200000 : 0x1000, GRAN);
+     if (!mem) {
+       log_printf("[vmem] out of memory committing %p (%zu MB committed)", addr, s_committed >> 20);
+       rc = -1;

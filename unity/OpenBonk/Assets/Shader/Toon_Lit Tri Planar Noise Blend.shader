@@ -45,16 +45,17 @@ Shader "Toon/Lit Tri Planar Noise Blend" {
 			#pragma fragment frag
 			#pragma multi_compile_fwdbase
 			#pragma multi_compile_fog
+			#pragma multi_compile_instancing
 			#include "UnityCG.cginc"
 			#include "Lighting.cginc"
 			#include "AutoLight.cginc"
 			sampler2D _MainTex, _TopTex2, _MainTexSide, _BelowYTexture, _Noise, _Ramp;
 			float4 _Color, _EdgeColor;
 			float _Scale, _SideScale, _NoiseScale, _TopNoiseScale, _TopTex2Intensity, _TopTex2BlendSize, _TopSpread, _EdgeWidth, _BelowYThreshold, _BelowYBlend;
-			struct appdata { float4 vertex : POSITION; float3 normal : NORMAL; float4 tangent : TANGENT; };
+			struct appdata { float4 vertex : POSITION; float3 normal : NORMAL; float4 tangent : TANGENT; UNITY_VERTEX_INPUT_INSTANCE_ID };
 			struct v2f { float4 pos : SV_POSITION; float3 worldPos : TEXCOORD0; float3 normal : TEXCOORD1; float3 tangent : TEXCOORD2; float3 bitangent : TEXCOORD3; float fog : TEXCOORD4; UNITY_SHADOW_COORDS(5) float3 vertexLight : TEXCOORD6; };
 			v2f vert(appdata v) {
-				v2f o; o.pos=UnityObjectToClipPos(v.vertex); o.worldPos=mul(unity_ObjectToWorld,v.vertex).xyz;
+				v2f o; UNITY_SETUP_INSTANCE_ID(v); o.pos=UnityObjectToClipPos(v.vertex); o.worldPos=mul(unity_ObjectToWorld,v.vertex).xyz;
 				o.normal=UnityObjectToWorldNormal(v.normal); o.tangent=UnityObjectToWorldDir(v.tangent.xyz);
 				o.bitangent=cross(o.normal,o.tangent)*(v.tangent.w*unity_WorldTransformParams.w);
 				UNITY_TRANSFER_SHADOW(o, float2(0,0));
@@ -81,8 +82,8 @@ Shader "Toon/Lit Tri Planar Noise Blend" {
 			float4 frag(v2f i) : SV_Target {
 				float3 n=i.normal;
 				float3 weights=n*n; weights*=weights; weights/=max(dot(weights, float3(1,1,1)),1e-8);
-				float3 top=sampleTriplanar(_MainTex,i.worldPos,_Scale,weights);
-				float3 top2=sampleTriplanar(_TopTex2,i.worldPos,_Scale,weights);
+				float3 top=tex2D(_MainTex,i.worldPos.xz*_Scale).rgb;
+				float3 top2=tex2D(_TopTex2,i.worldPos.xz*_Scale).rgb;
 				float noiseTop=tex2D(_Noise,i.worldPos.xz*_TopNoiseScale).r;
 				float topBlend = _TopTex2BlendSize > 0.0 ? smoothstep(_TopTex2Intensity-_TopTex2BlendSize*.5,_TopTex2Intensity+_TopTex2BlendSize*.5,noiseTop) : step(_TopTex2Intensity,noiseTop);
 				top=lerp(top,top2,topBlend);

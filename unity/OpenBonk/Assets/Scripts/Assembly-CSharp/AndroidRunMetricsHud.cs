@@ -1,4 +1,4 @@
-#if UNITY_ANDROID && !UNITY_EDITOR
+#if UNITY_ANDROID && !UNITY_EDITOR && !OPENBONK_SWITCH
 using Assets.Scripts.Actors.Player;
 using Assets.Scripts.Utility;
 using Inventory__Items__Pickups;

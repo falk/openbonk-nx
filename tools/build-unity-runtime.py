@@ -110,6 +110,8 @@ def main():
                 'OPENBONK_ANDROID_TARGET_SDK': '35',
                 'OPENBONK_AAPT2_OVERRIDE': str(aapt2)})
     defines = REWIRED_DEFINES if args.include_rewired else DEFINES
+    if env.get('OPENBONK_SWITCH') == '1':
+        defines += b'-define:OPENBONK_SWITCH\n'
     if args.application_id:
         env['OPENBONK_RUNTIME_APPLICATION_ID'] = args.application_id
     else:

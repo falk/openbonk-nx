@@ -82,12 +82,23 @@ public class MyGlyphDisplay : MonoBehaviour
 		if (touchLabel != null) label = "[" + touchLabel + "]";
 		else
 #endif
+#if OPENBONK_SWITCH
+		if (string.Equals(action, "Interact", System.StringComparison.OrdinalIgnoreCase) ||
+			string.Equals(action, "Jump", System.StringComparison.OrdinalIgnoreCase) ||
+			string.Equals(action, "Jump Bhop", System.StringComparison.OrdinalIgnoreCase) ||
+			string.Equals(action, "Slide", System.StringComparison.OrdinalIgnoreCase) ||
+			string.Equals(action, "Aim", System.StringComparison.OrdinalIgnoreCase) ||
+			string.Equals(action, "MapOverlay", System.StringComparison.OrdinalIgnoreCase) ||
+			string.Equals(action, "QuickReset", System.StringComparison.OrdinalIgnoreCase))
+			label = AndroidControllerBindings.DisplayForAction(action);
+#else
 		if (string.Equals(action, "Interact", System.StringComparison.OrdinalIgnoreCase)) label = AndroidControllerBindings.DisplayForAction(action) + " / E";
 		else if (string.Equals(action, "Jump", System.StringComparison.OrdinalIgnoreCase) || string.Equals(action, "Jump Bhop", System.StringComparison.OrdinalIgnoreCase)) label = AndroidControllerBindings.DisplayForAction(action) + " / Space";
 		else if (string.Equals(action, "Slide", System.StringComparison.OrdinalIgnoreCase)) label = AndroidControllerBindings.DisplayForAction(action) + " / Ctrl";
 		else if (string.Equals(action, "Aim", System.StringComparison.OrdinalIgnoreCase)) label = AndroidControllerBindings.DisplayForAction(action) + " / Right Mouse";
 		else if (string.Equals(action, "MapOverlay", System.StringComparison.OrdinalIgnoreCase)) label = AndroidControllerBindings.DisplayForAction(action) + " / Tab";
 		else if (string.Equals(action, "QuickReset", System.StringComparison.OrdinalIgnoreCase)) label = AndroidControllerBindings.DisplayForAction(action) + " / R";
+#endif
 		if (i_glyph != null) { i_glyph.enabled = false; i_glyph.gameObject.SetActive(false); }
 		if (t_text != null)
 		{

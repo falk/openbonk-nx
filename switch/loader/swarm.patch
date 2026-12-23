@@ -1,0 +1,64 @@
+--- a/source/main.c
++++ b/source/main.c
+@@ -181,6 +181,19 @@
+   }
+   u64 ns = armTicksToNs(now - last);
+   last = now;
++  extern _Atomic int ob_count, ob_final;
++  static int lo, hi, sum, active_frames;
++  int enemies = ob_count;
++  if (!count) {
++    lo = hi = enemies;
++    sum = active_frames = 0;
++  }
++  if (enemies < lo)
++    lo = enemies;
++  if (enemies > hi)
++    hi = enemies;
++  sum += enemies;
++  active_frames += ob_final;
+   intervals[count++] = ns;
+   total += ns;
+   late += ns > 16666667;
+@@ -191,11 +204,14 @@
+   double unit = 1e6 * count;
+   extern u32 handheld_gpu_hz(void);
+   char report[384];
+-  snprintf(report, sizeof report, "[frames] %ux%u play=%d n=%u fps=%.2f mean_ms=%.2f p95_ms=%.2f max_ms=%.2f over_budget=%u "
+-             "gpu_ms=%.2f fence_ms=%.2f acquire_ms=%.2f draws=%.1f submits=%.1f gpu_hz=%u",
+-             w, h, active, count, 1e9 * count / total, total / unit, intervals[113] / 1e6,
+-             intervals[119] / 1e6, late, (busy - gpu) / unit, stats.fence_wait_ns / unit,
+-             stats.acquire_ns / unit, (double)stats.draws / count, (double)stats.submits / count, handheld_gpu_hz());
++  snprintf(report, sizeof report,
++           "[frames] %ux%u play=%d n=%u fps=%.2f mean_ms=%.2f p95_ms=%.2f max_ms=%.2f over_budget=%u "
++           "gpu_ms=%.2f fence_ms=%.2f acquire_ms=%.2f draws=%.1f submits=%.1f gpu_hz=%u enemies=%.1f low=%d "
++           "high=%d final=%d",
++           w, h, active, count, 1e9 * count / total, total / unit, intervals[113] / 1e6, intervals[119] / 1e6,
++           late, (busy - gpu) / unit, stats.fence_wait_ns / unit, stats.acquire_ns / unit,
++           (double)stats.draws / count, (double)stats.submits / count, handheld_gpu_hz(), (double)sum / count,
++           lo, hi, active_frames);
+   log_printf("%s", report);
+   if (__nxlink_host.s_addr) puts(report);
+   gpu = busy;
+@@ -466,6 +482,11 @@
+   log_printf(PORT_NAME " %s build %s", APP_VERSION_STRING, build_stamp());
+   read_config(path_config());
+   write_config(path_config());
++  config.gfx_mt = 1;
++  config.gfx_jobs = 1;
++  config.object_distance = 140;
++  config.skip_depth_texture = 0;
++  config.fog_cull = 0;
+   pthr_dedicate_main_core();
+   paths_make_dirs();
+   const char *kerr = so_check_kernel();
+@@ -585,7 +606,9 @@
+     }
+     extern void ob_visibility(int);
+     ob_visibility(bonk_playing());
+     if (config.native_crowd == 1) ob_crowd(bonk_playing());
++    extern void stress_update(int);
++    stress_update(bonk_playing());
+     frames++;
+ 
+     watchdog_beat();

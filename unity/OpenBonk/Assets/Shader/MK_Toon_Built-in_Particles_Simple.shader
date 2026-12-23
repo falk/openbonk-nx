@@ -125,14 +125,15 @@ Shader "MK/Toon/Built-in/Particles/Simple" {
 			#pragma vertex vert
 			#pragma fragment frag
 			#pragma multi_compile_fog
+			#pragma multi_compile_instancing
 			#include "UnityCG.cginc"
 			#include "Lighting.cginc"
 			sampler2D _AlbedoMap;
 			float4 _AlbedoMap_ST, _AlbedoColor, _GoochDarkColor, _GoochBrightColor;
-			struct appdata { float4 vertex : POSITION; float3 normal : NORMAL; float4 color : COLOR; float2 uv : TEXCOORD0; };
+			struct appdata { float4 vertex : POSITION; float3 normal : NORMAL; float4 color : COLOR; float2 uv : TEXCOORD0; UNITY_VERTEX_INPUT_INSTANCE_ID };
 			struct v2f { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; float3 normal : TEXCOORD1; float4 color : COLOR; UNITY_FOG_COORDS(2) };
 			v2f vert(appdata v) {
-				v2f o; o.pos = UnityObjectToClipPos(v.vertex); o.uv = TRANSFORM_TEX(v.uv, _AlbedoMap);
+				v2f o; UNITY_SETUP_INSTANCE_ID(v); o.pos = UnityObjectToClipPos(v.vertex); o.uv = TRANSFORM_TEX(v.uv, _AlbedoMap);
 				o.normal = UnityObjectToWorldNormal(v.normal); o.color = v.color; UNITY_TRANSFER_FOG(o, o.pos); return o;
 			}
 			float4 frag(v2f i) : SV_Target {

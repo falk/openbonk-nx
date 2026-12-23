@@ -71,31 +71,37 @@ public class MoneyFlying : MonoBehaviour
 	private void Update()
 	{
 		if (target == null || pickedUp) return;
-		lastPosition = transform.position;
-		transform.position += (target.position - transform.position).normalized * MyTime.deltaTime * speed;
+		Vector3 pos = transform.position;
+		lastPosition = pos;
+		float myDt = MyTime.deltaTime;
+		pos += (target.position - pos).normalized * (myDt * speed);
 		bool fast = MyTime.timeScale > 10f;
 		float desiredSpeed = fast ? 150f : 50f;
-		if (speed < desiredSpeed) speed = Mathf.Lerp(speed, desiredSpeed, (fast ? 4f : 2f) * MyTime.deltaTime);
+		if (speed < desiredSpeed) speed = Mathf.Lerp(speed, desiredSpeed, (fast ? 4f : 2f) * myDt);
 		if (rndTime < 1f)
 		{
 			rndTime += Time.deltaTime;
 			float t = Mathf.Clamp01(rndTime);
 			float eased = Mathf.Sqrt(1f - (t - 1f) * (t - 1f));
 			rndSpeed = Mathf.Lerp(rndMaxSpeed, 0f, eased);
-			transform.position += randomDir * (rndSpeed * MyTime.deltaTime);
+			pos += randomDir * (rndSpeed * myDt);
 		}
+		transform.position = pos;
 	}
 
 	private void FixedUpdate()
 	{
-		if (!pickedUp && target != null && DistancePointToSegment(target.position, lastPosition, transform.position) <= (MyTime.timeScale > 10f ? 2f : 0.25f)) Pickup();
+		if (pickedUp || target == null) return;
+		float thresh = MyTime.timeScale > 10f ? 2f : 0.25f;
+		if (DistanceSqrPointToSegment(target.position, lastPosition, transform.position) <= thresh * thresh) Pickup();
 	}
 
-	private float DistancePointToSegment(Vector3 p, Vector3 a, Vector3 b)
+	private static float DistanceSqrPointToSegment(Vector3 p, Vector3 a, Vector3 b)
 	{
 		Vector3 delta = b - a;
-		float t = delta.sqrMagnitude > 0f ? Mathf.Clamp01(Vector3.Dot(p - a, delta) / delta.sqrMagnitude) : 0f;
-		return Vector3.Distance(p, a + delta * t);
+		float lenSq = delta.sqrMagnitude;
+		float t = lenSq > 0f ? Mathf.Clamp01(Vector3.Dot(p - a, delta) / lenSq) : 0f;
+		return (p - (a + delta * t)).sqrMagnitude;
 	}
 
 	private void Pickup()

@@ -37,7 +37,17 @@ public class AnimatedMesh : MonoBehaviour
 		currentClip = AnimationName = animation.Animations[0].Name;
 		tickInterval = Mathf.Max(1, animation.AnimationFPS);
 		// Pool reuse must not inherit the previous occupant's speed, phase or clock.
+#if OPENBONK_SWITCH
+		int count = AnimationMeshes != null ? AnimationMeshes.Count : 0;
+		if (count > 0)
+		{
+			double synced = ((double)MyTime.time * tickInterval) % count;
+			framePosition = (synced + (GetInstanceID() & 3) * (count * 0.25)) % count;
+		}
+		else framePosition = 0;
+#else
 		framePosition = 0;
+#endif
 		playbackSpeed = 1f;
 		preserveLocomotionPhase = false;
 		LastTickTime = MyTime.time;

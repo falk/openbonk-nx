@@ -162,7 +162,7 @@ public class PlayerInput : MonoBehaviour
 		var controls = SaveManager.Instance.config.cfControlSettings;
 		float mouseX = Input.GetAxis(stringMouseX);
 		float mouseY = Input.GetAxis(stringMouseY);
-#if UNITY_ANDROID && !UNITY_EDITOR
+#if UNITY_ANDROID && !UNITY_EDITOR && !OPENBONK_SWITCH
 		if (AndroidDeviceInput.MouseCaptured)
 		{
 			mouseX = AndroidDeviceInput.MouseDelta.x;

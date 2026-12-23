@@ -1,0 +1,20 @@
+--- a/vkdk/src/vkdk_cmd.cpp
++++ b/vkdk/src/vkdk_cmd.cpp
+@@ -42,11 +42,15 @@
+ 
+ void AddMemory(void* user, DkCmdBuf, size_t minimum) {
+   VkCommandBuffer cb = static_cast<VkCommandBuffer>(user);
+-  const uint32_t want = AlignUp(uint32_t(std::max<size_t>(minimum, kCommandBlock)), DK_MEMBLOCK_ALIGNMENT);
+-  while (cb->memoryUsed < cb->memory.size() && cb->memory[cb->memoryUsed].second < want) {
++  const uint32_t least = AlignUp(uint32_t(minimum), DK_MEMBLOCK_ALIGNMENT);
++  while (cb->memoryUsed < cb->memory.size() && cb->memory[cb->memoryUsed].second < least) {
+     cb->memoryUsed++;
+   }
+   if (cb->memoryUsed == cb->memory.size()) {
++    // Graphics jobs record many short buffers, and each keeps its blocks for
++    // life. Start small, and give only the long ones full blocks.
++    const uint32_t step = cb->memory.empty() ? 64u << 10 : cb->memory.size() == 1 ? 256u << 10 : kCommandBlock;
++    const uint32_t want = std::max(least, step);
+     DkMemBlock block =
+         cb->device->MakeBlock(want, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached, "command memory");
+     if (!block) {

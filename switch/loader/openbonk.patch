@@ -1,0 +1,1473 @@
+diff --git a/Makefile b/Makefile
+index 07b9a18..ac657e1 100644
+--- a/Makefile
++++ b/Makefile
+@@ -10,10 +10,10 @@ TOPDIR ?= $(CURDIR)
+ include $(DEVKITPRO)/libnx/switch_rules
+ 
+ #---------------------------------------------------------------------------------
+-TARGET		:=	projectdream_nx
+-APP_TITLE	:=	Sonic Dream Team
+-APP_AUTHOR	:=	aks796, Beatz / SEGA HARDlight
+-APP_VERSION	:=	1.0.2
++TARGET		:=	openbonk-unity
++APP_TITLE	:=	OpenBonk Unity
++APP_AUTHOR	:=	OpenBonk NX
++APP_VERSION	:=	0.1.0
+ BUILD		:=	build
+ SOURCES		:=	source
+ DATA		:=	data
+@@ -31,17 +31,20 @@ DEFINES	:=	-D__SWITCH__ -DAPP_VERSION_STRING=\"$(APP_VERSION)\" -DBUILD_STAMP=\"
+ CFLAGS	:=	-g -Wall -O2 -ffunction-sections \
+ 			-Werror=implicit-function-declaration -Werror=incompatible-pointer-types \
+ 			$(ARCH) $(DEFINES)
+-CFLAGS	+=	$(INCLUDE)
++ifneq (,$(filter Debug Profile,$(MODE)))
++CFLAGS += -DSD_LOG
++endif
++CFLAGS += $(INCLUDE)
+ CXXFLAGS	:= $(CFLAGS)
+ 
+ ASFLAGS	:=	-g $(ARCH)
+-LDFLAGS	=	-specs=$(DEVKITPRO)/libnx/switch.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map) -Wl,--wrap=pthread_create -Wl,--wrap=malloc -Wl,--wrap=free -Wl,--wrap=calloc -Wl,--wrap=realloc -Wl,--wrap=memalign -Wl,--wrap=aligned_alloc -Wl,--wrap=posix_memalign -Wl,--wrap=malloc_usable_size -Wl,--wrap=fsFileRead -Wl,--wrap=fsFsOpenFile -Wl,--wrap=fsFileClose
++LDFLAGS	=	-specs=$(DEVKITPRO)/libnx/switch.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map) -Wl,--wrap=nvGpuChannelAppendEntry -Wl,--wrap=pthread_create -Wl,--wrap=malloc -Wl,--wrap=free -Wl,--wrap=calloc -Wl,--wrap=realloc -Wl,--wrap=memalign -Wl,--wrap=aligned_alloc -Wl,--wrap=posix_memalign -Wl,--wrap=malloc_usable_size -Wl,--wrap=fsFileRead -Wl,--wrap=fsFsOpenFile -Wl,--wrap=fsFileClose
+ 
+ # EGL/GLESv2/glapi/drm_nouveau: mesa/nouveau GL (Unity makes its own context
+ # through these). Audio is libnx's audout (audio.c, under opensles.c).
+ # vkdk (vkdk/, built by tools/build_vkdk.sh into build_vkdk/): Unity's libvulkan.so
+ VKDK_BUILD	:=	$(CURDIR)/build_vkdk
+-LIBS	:= -lvkdk -lvkdk_spirv_cross -luamlib -ldeko3d -lavformat -lavcodec -lswscale -lswresample -lavutil -ldav1d -lbz2 -lz -lnx -lstdc++ -lm
++LIBS	:= -lvkdk -lvkdk_spirv_cross -luamlib -l$(if $(filter Debug,$(MODE)),deko3dd,deko3d) -lavformat -lavcodec -lswscale -lswresample -lavutil -ldav1d -lbz2 -lz -lnx -lstdc++ -lm
+ 
+ #---------------------------------------------------------------------------------
+ LIBDIRS	:= $(PORTLIBS) $(LIBNX)
+diff --git a/source/android_ndk.c b/source/android_ndk.c
+index 33730f4..cc1ccaf 100644
+--- a/source/android_ndk.c
++++ b/source/android_ndk.c
+@@ -109,6 +109,8 @@ static Looper *ALooper_prepare(int opts) {
+   return t_looper;
+ }
+ 
++void openbonk_ui_looper(void) { ALooper_prepare(1); }
++static int sdk_version(void *config) { (void)config; return 25; }
+ static Looper *ALooper_forThread(void) { return t_looper; }
+ static void ALooper_acquire(Looper *l) { (void)l; }
+ static void ALooper_release(Looper *l) { (void)l; }
+@@ -349,6 +351,7 @@ DynLibFunction ndk_functions[] = {
+   { "ANativeWindow_setBuffersGeometry", (uintptr_t)&ANativeWindow_setBuffersGeometry },
+   { "ANativeWindow_setFrameRate", (uintptr_t)&ANativeWindow_setFrameRate },
+ 
++  { "AConfiguration_getSdkVersion", (uintptr_t)&sdk_version },
+   { "ALooper_prepare", (uintptr_t)&ALooper_prepare },
+   { "ALooper_forThread", (uintptr_t)&ALooper_forThread },
+   { "ALooper_acquire", (uintptr_t)&ALooper_acquire },
+diff --git a/source/apk.c b/source/apk.c
+index 05c23f0..6f6fbc1 100644
+--- a/source/apk.c
++++ b/source/apk.c
+@@ -1,7 +1,7 @@
+-/* apk.c -- set the game up from sdt.apk (see apk.h)
++/* apk.c -- set the game up from OpenBonk.apk (see apk.h)
+  *
+- * sdt.apk is what tools/builder (projectdream_builder) makes from the player's
+- * own macOS Sonic Dream Team and Project_Dream.exe: laid out as Project Dream's
++ * OpenBonk.apk is what tools/builder (projectdream_builder) makes from the player's
++ * own macOS OpenBonk and Project_Dream.exe: laid out as Project Dream's
+  * Android APK, every entry stored (Project Dream's own Android build works too:
+  * ASTC textures, 4-byte aligned). At launch this finds it next to the .nro (any name ending in .apk;
+  * the biggest wins), checks it is one, and extracts lib/arm64-v8a/*.so
+@@ -39,7 +39,7 @@
+ // Unity's Java-side launcher: never loaded here
+ static const char *const skip_libs[] = { "libmain.so" };
+ 
+-static const char *const NOTE = "Setting up Sonic Dream Team";
++static const char *const NOTE = "Setting up OpenBonk";
+ 
+ static int ends_with(const char *s, const char *suffix) {
+   const size_t n = strlen(s), m = strlen(suffix);
+@@ -179,9 +179,9 @@ static int extract_libs(void) {
+ // --- set-up -------------------------------------------------------------------------------
+ 
+ static const char *const s_needed[] = {
+-  LIB_DIR "libunity.so", LIB_DIR "libil2cpp.so", "assets/bin/Data/GameAssembly.arm64",
++  LIB_DIR "libunity.so", LIB_DIR "libil2cpp.so",
+   "assets/bin/Data/globalgamemanagers", "assets/bin/Data/Managed/Metadata/global-metadata.dat",
+-  "assets/aa/catalog.json",
++  LIB_DIR "libmegabonk_lua.so",
+ };
+ 
+ int apk_setup(GameInfo *info) {
+@@ -192,12 +192,8 @@ int apk_setup(GameInfo *info) {
+     char msg[700];
+     snprintf(msg, sizeof msg,
+              "No game file in %s/.\n\n"
+-             "Make sdt.apk from your own macOS Sonic Dream Team\n"
+-             "1.10.1 and Project_Dream.exe with projectdream_builder\n"
+-             "(on the port's GitHub page), or make the Android\n"
+-             "build with Project Dream, and put it in this folder.",
+-             path_base());
+-    setup_ui_message("sdt.apk is missing", msg);
++             "Put OpenBonk.apk beside the NRO.", path_base());
++    setup_ui_message("OpenBonk.apk is missing", msg);
+     return -1;
+   }
+   int ok = -1;
+@@ -219,21 +215,17 @@ int apk_setup(GameInfo *info) {
+   if (ok < 0) {
+     char msg[700];
+     snprintf(msg, sizeof msg,
+-             "The .apk in %s/ is not the game's Android\n"
+-             "build. Make it with projectdream_builder or Project\n"
+-             "Dream from the macOS game 1.10.1 (debug.log says\n"
+-             "what was missing).",
+-             path_base());
+-    setup_ui_message("Not a Sonic Dream Team game file", msg);
++             "Expected OpenBonk ARM64 APK in %s/.", path_base());
++    setup_ui_message("Not a OpenBonk game file", msg);
+     return -1;
+   }
+   paths_set_apk(apkfile_path());
+   snprintf(info->package, sizeof info->package, "%s", SDT_PACKAGE);
+   info->version_code = 1;
+-  snprintf(info->version_name, sizeof info->version_name, "1.10.1");
++  snprintf(info->version_name, sizeof info->version_name, "0.1.45");
+   if (!libs_current()) {
+     if (extract_libs() < 0) {
+-      setup_ui_message("Setup failed", "The game's libraries could not be extracted\nfrom sdt.apk (is the card full?).");
++      setup_ui_message("Setup failed", "The game's libraries could not be extracted\nfrom OpenBonk.apk (is the card full?).");
+       return -1;
+     }
+     info->extracted = 1;
+diff --git a/source/apk.h b/source/apk.h
+index e807f0e..64b2d0e 100644
+--- a/source/apk.h
++++ b/source/apk.h
+@@ -8,7 +8,7 @@
+ #define __APK_H__
+ 
+ // Project Dream's Android package: the loader's save path and process name
+-#define SDT_PACKAGE "com.sonicdreamteam.android"
++#define SDT_PACKAGE "com.megabonk.nativeport.splittest"
+ 
+ typedef struct {
+   char package[128];
+diff --git a/source/bionic_more.c b/source/bionic_more.c
+index 565b1ea..36ecbc0 100644
+--- a/source/bionic_more.c
++++ b/source/bionic_more.c
+@@ -124,13 +124,8 @@ static int pthread_attr_getdetachstate_fake(const BAttr *attr, int *state) {
+ }
+ 
+ static int pthread_kill_fake(pthread_t t, int sig) {
+-  int handled;
+-  // (mkt_nx's gcstop.c took IL2CPP's GC signals here; this game's collector
+-  // is the Mac build's, which suspends threads with Mach calls: pd_shim.c)
+-  (void)handled;
+-  if (sig != 0 && config.log_all)
+-    log_printf("[thread] pthread_kill(%p, %d) ignored", (void *)t, sig);
+-  return 0;
++  extern int ob_signal_thread(pthread_t, int);
++  return ob_signal_thread(t, sig);
+ }
+ 
+ static void pthread_cleanup_push_fake(void *c, void (*fn)(void *), void *arg) {
+@@ -217,7 +212,9 @@ static int sigaltstack_fake(const void *ss, void *old) {
+ }
+ static int sigsuspend_fake(const void *mask) {
+   (void)mask;
+-  svcSleepThread(1000000);
++  extern void ob_poll(void);
++  ob_poll();
++  svcSleepThread(200000);
+   errno = 4; // EINTR
+   return -1;
+ }
+diff --git a/source/clocks.c b/source/clocks.c
+index c32bbb7..db8ef7c 100644
+--- a/source/clocks.c
++++ b/source/clocks.c
+@@ -1,6 +1,6 @@
+ /* clocks.c -- the clocks the console runs at, read only, for the [clk] lines
+  *
+- * Never set here (no apm, no boost, no pcv writes): the player's overclock tool decides the clocks. Round 12 said
++ * Read back actual rates independently of the handheld profile requested in main.c. Round 12 said
+  * "stuck at stock clocks" and no log had them -- now the watchdog's thread reads them once a second (off the main
+  * core; clkrst, read only, as sys-clk itself reads them) and each [perf] report says the range a stretch ran at.
+  *
+@@ -13,6 +13,11 @@
+ 
+ #include "log.h"
+ 
++static u32 gpu_hz;
++u32 handheld_gpu_hz(void) {
++  return __atomic_load_n(&gpu_hz, __ATOMIC_RELAXED);
++}
++
+ static int s_ok = -1;
+ static volatile u32 s_lo[3], s_hi[3], s_now[3];
+ static volatile unsigned s_samples;
+@@ -45,6 +50,7 @@ void clocks_sample(void) {
+       clkrstCloseSession(&sess);
+     }
+   }
++  __atomic_store_n(&gpu_hz, hz[1], __ATOMIC_RELAXED);
+   mutexLock(&s_lock);
+   for (int i = 0; i < 3; i++) {
+     const u32 mhz = hz[i] / 1000000;
+diff --git a/source/config.c b/source/config.c
+index 3c00924..41f5867 100644
+--- a/source/config.c
++++ b/source/config.c
+@@ -31,6 +31,9 @@
+   CONFIG_VAR_INT(auto_30); \
+   CONFIG_VAR_INT(audio_update_hz); \
+   CONFIG_VAR_INT(srp_batcher); \
++  CONFIG_VAR_INT(skip_depth_texture); \
++  CONFIG_VAR_INT(object_distance); \
++  CONFIG_VAR_INT(fog_cull); \
+   CONFIG_VAR_FLOAT(lod_bias); \
+   CONFIG_VAR_FLOAT(shadow_distance); \
+   CONFIG_VAR_INT(shadows); \
+@@ -125,6 +128,9 @@ static void set_defaults(Config *c) {
+   c->job_workers = 0;
+   c->fourth_core = 1;
+   c->srp_batcher = 1;
++  c->skip_depth_texture = 0;
++  c->object_distance = 0;
++  c->fog_cull = 0;
+   c->lod_bias = 0.6f;
+   c->shadows = 1;
+   c->shadow_distance = 25.0f; // (the game's 50 m: half as far, the shadows near the player kept)
+@@ -285,6 +291,15 @@ int write_config(const char *file) {
+     "# turns it off): the many small objects of a level drawn far cheaper.\n"
+     "srp_batcher %d\n"
+     "\n"
++    "# Skip the camera depth texture (affects water, lava and force fields).\n"
++    "skip_depth_texture %d\n"
++    "\n"
++    "# Object layer range in world units (0 = original, try 140). Includes shrines.\n"
++    "object_distance %d\n"
++    "\n"
++    "# Cull distant geometry behind dense fog during gameplay (0 = original distance).\n"
++    "fog_cull %d\n"
++    "\n"
+     "# Unity's LOD bias held at this (0 = the game's). A lower one draws far\n"
+     "# objects simpler or not at all: less work for the CPU and the GPU\n"
+     "# (1.0 is Unity's usual; try 0.4-0.7).\n"
+@@ -375,7 +390,7 @@ int write_config(const char *file) {
+     "gc_off %d\n"
+     "pd_hwcap %d\n"
+     "fmod_off %d\n",
+-    config.config_version, config.screen_width, config.screen_height, config.docked_1080, config.vsync, config.gfx_mt, config.gfx_jobs, config.main_core, config.job_workers, config.fourth_core, config.srp_batcher, (double)config.lod_bias, config.shadows, (double)config.shadow_distance, config.dynamic_res, (double)config.dynamic_res_min, config.auto_30, (double)config.max_delta, (double)config.fixed_step, config.vsync_wait, config.fps_unlock, config.rumble, config.video_threads, config.video_fast, config.pd_patches, config.fast_atomics, config.audio_update_hz,
++    config.config_version, config.screen_width, config.screen_height, config.docked_1080, config.vsync, config.gfx_mt, config.gfx_jobs, config.main_core, config.job_workers, config.fourth_core, config.srp_batcher, config.skip_depth_texture, config.object_distance, config.fog_cull, (double)config.lod_bias, config.shadows, (double)config.shadow_distance, config.dynamic_res, (double)config.dynamic_res_min, config.auto_30, (double)config.max_delta, (double)config.fixed_step, config.vsync_wait, config.fps_unlock, config.rumble, config.video_threads, config.video_fast, config.pd_patches, config.fast_atomics, config.audio_update_hz,
+     config.language, config.country, config.shader_log, config.log_all, config.log_jni, config.log_fs,
+     config.log_net, config.log_diag, config.profile, config.dump_threads_at, config.test_script, config.brk_unity, config.boot_extra, config.sample_main, config.capture_at, config.gc_off, config.pd_hwcap, config.fmod_off);
+   fclose(f);
+diff --git a/source/config.h b/source/config.h
+index 68bb2d0..d65e0b1 100644
+--- a/source/config.h
++++ b/source/config.h
+@@ -13,7 +13,7 @@
+ 
+ // android.os.Build.VERSION.SDK_INT reported through the fake JNI (Project
+ // Dream's APK: min 26, target 33).
+-#define ANDROID_SDK_INT 33
++#define ANDROID_SDK_INT 25
+ 
+ // actual render/surface size (picked at runtime from docked state)
+ extern int screen_width;
+@@ -34,6 +34,9 @@ typedef struct {
+   int job_workers;      // Unity's job worker threads: 0 = one per core the game may use, -1 = Unity's own count
+   int fourth_core;      // 1: the fourth core too when the process may use it (a forwarder that allows four cores)
+   int srp_batcher;      // 1: the SRP Batcher as the game asks (Project Dream's loader forces it off)
++  int skip_depth_texture; // omit optional scene depth texture during gameplay
++  int object_distance; // optional main camera Object layer range
++  int fog_cull;         // Stop at 99% fog opacity during gameplay
+   float lod_bias;       // Unity's LOD bias held at this (0 = the game's): lower = simpler/fewer far objects
+   float shadow_distance;// the real-time shadows' distance held at this, metres (0 = the game's)
+   int shadows;          // 0: no real-time shadows (URP's shadow pass and caster culling skipped)
+diff --git a/source/input.c b/source/input.c
+index ea79c91..af8aaba 100644
+--- a/source/input.c
++++ b/source/input.c
+@@ -172,7 +172,7 @@ static void send_motion(int action) {
+   ev.action = action;
+   ev.time = now_ms();
+   ev.down_time = s_down_time;
+-  unity_inject(s_motion);
++  int ok = unity_inject(s_motion); if (config.log_all) log_printf("[input] touch %d %d", ev.action, ok);
+ }
+ 
+ static void build_pointers(const Ptr *set) {
+@@ -272,7 +272,7 @@ void input_key(int code, int down) {
+   kev.time = t;
+   if (down)
+     kev.down_time = t;
+-  unity_inject(s_key);
++  int ok = unity_inject(s_key); if (config.log_all) log_printf("[input] key %d %d %d", code, down, ok);
+ }
+ 
+ // --- the soft keyboard -------------------------------------------------------------------
+diff --git a/source/java_android.c b/source/java_android.c
+index f964e54..7488658 100644
+--- a/source/java_android.c
++++ b/source/java_android.c
+@@ -30,7 +30,7 @@
+ #include "paths.h"
+ #include "pthr.h"
+ 
+-#define ACTIVITY_CLASS "com/google/firebase/MessagingUnityPlayerActivity"
++#define ACTIVITY_CLASS "com/megabonk/launcher/OpenBonkGameActivity"
+ 
+ static JObj *s_activity, *s_app, *s_resources, *s_config, *s_metrics, *s_display, *s_wm;
+ static JObj *s_pm, *s_appinfo, *s_pkginfo, *s_assets, *s_resolver, *s_intent, *s_window;
+@@ -749,7 +749,7 @@ JH(pm_getActivityInfo) {
+   jni_set_field(ai, "screenOrientation", jv_i(12));
+   jni_set_field(ai, "configChanges", jv_i(0x40003fff));
+   jni_set_field(ai, "metaData", jv_l(s_meta));
+-  jni_set_field(ai, "name", jv_l(jni_str("com.google.firebase.MessagingUnityPlayerActivity")));
++  jni_set_field(ai, "name", jv_l(jni_str("com.megabonk.launcher.OpenBonkGameActivity")));
+   jni_set_field(ai, "packageName", jv_l(jni_str(sdt_package())));
+   jni_set_field(ai, "applicationInfo", jv_l(s_appinfo));
+   return jv_l(ai);
+@@ -1937,7 +1937,57 @@ static void put_build(void) {
+   jni_static_field(v, "PREVIEW_SDK_INT", jv_i(0));
+ }
+ 
++// OpenBonkGameActivity analog snapshot and Android controller button order.
++static float axes[12];
++static int buttons;
++static Mutex controller;
++static int playing;
++JH(bonk_capture) {
++  JUNUSED;
++  __atomic_store_n(&playing, !!a[0].z, __ATOMIC_RELEASE);
++  return jv_v();
++}
++int bonk_playing(void) { return __atomic_load_n(&playing, __ATOMIC_ACQUIRE); }
++void bonk_pad(u64 held, int lx, int ly, int rx, int ry) {
++  mutexLock(&controller);
++  axes[0] = lx / 32768.f;
++  axes[1] = ly / 32768.f;
++  axes[2] = !!(held & HidNpadButton_Right) - !!(held & HidNpadButton_Left);
++  axes[3] = !!(held & HidNpadButton_Up) - !!(held & HidNpadButton_Down);
++  axes[6] = bonk_playing();
++  axes[7] = !!(held & (HidNpadButton_ZL | HidNpadButton_Y));
++  axes[8] = rx / 32768.f;
++  axes[9] = -ry / 32768.f;
++  axes[10] = axes[11] = 1;
++  static const u64 keys[] = {HidNpadButton_A, HidNpadButton_B, HidNpadButton_X, HidNpadButton_Y,
++                            HidNpadButton_L, HidNpadButton_R, HidNpadButton_ZL, HidNpadButton_ZR};
++  buttons = 0;
++  for (int i=0;i<8;i++) if (held & keys[i]) buttons |= 1<<i;
++  mutexUnlock(&controller);
++}
++JH(bonk_buttons) {
++  JUNUSED;
++  mutexLock(&controller);
++  int b = buttons;
++  if (b && config.log_all) log_printf("[input] polled %d", b);
++  mutexUnlock(&controller);
++  return jv_i(b);
++}
++JH(bonk_axes) {
++  JUNUSED;
++  JObj *arr = jni_array('F',12,NULL);
++  mutexLock(&controller);
++  memcpy(jni_arr(arr)->data, axes, sizeof axes);
++  mutexUnlock(&controller);
++  return jv_l(arr);
++}
+ void java_android_init(void) {
++  mutexInit(&controller);
++  jni_method(ACTIVITY_CLASS,"pollOpenBonkInput",NULL,bonk_axes);
++  jni_method(ACTIVITY_CLASS,"getOpenBonkControllerButtons",NULL,bonk_buttons);
++  jni_method(ACTIVITY_CLASS,"getOpenBonkControllerRevision",NULL,ret_zero);
++  jni_method(ACTIVITY_CLASS,"setOpenBonkPointerCapture",NULL,bonk_capture);
++  jni_method(ACTIVITY_CLASS,"setOpenBonkMenuReady",NULL,ret_void);
+   mutexInit(&s_prefs_lock);
+   mutexInit(&s_later_lock);
+ 
+@@ -2024,7 +2074,7 @@ void java_android_init(void) {
+   jni_set_field(s_appinfo, "splitSourceDirs", jv_l(NULL));
+   jni_set_field(s_appinfo, "uid", jv_i(10123));
+   jni_set_field(s_pkginfo, "packageName", jv_l(jni_str(sdt_package())));
+-  jni_set_field(s_pkginfo, "versionName", jv_l(jni_str("1.10.1")));
++  jni_set_field(s_pkginfo, "versionName", jv_l(jni_str("0.1.45")));
+   jni_set_field(s_pkginfo, "versionCode", jv_i(1));
+   jni_set_field(s_pkginfo, "firstInstallTime", jv_j(1700000000000ll));
+   jni_set_field(s_pkginfo, "lastUpdateTime", jv_j(1700000000000ll));
+diff --git a/source/java_unity.c b/source/java_unity.c
+index 5ee0682..9a700ef 100644
+--- a/source/java_unity.c
++++ b/source/java_unity.c
+@@ -220,8 +220,24 @@ JH(assets_open) {
+   size_t tl = 0;
+   FILE *f = open_memstream(&text, &tl);
+   if (f) {
+-    if (data)
++    if (data && (gfx_mt_on() || config.gfx_jobs > 0)) {
++      // The Android APK pins a single render thread. Remove both settings
++      // only when explicitly testing another mode. The buffer has a byte count.
++      const char *end = data + n;
++      for (const char *line = data; line < end;) {
++        const char *next = memchr(line, '\n', end - line);
++        next = next ? next + 1 : end;
++        size_t length = next - line;
++        static const char disable[] = "gfx-disable-mt-rendering=";
++        static const char mode[] = "gfx-threading-mode=";
++        if (!(length >= sizeof disable - 1 && !memcmp(line, disable, sizeof disable - 1)) &&
++            !(length >= sizeof mode - 1 && !memcmp(line, mode, sizeof mode - 1)))
++          fwrite(line, 1, length, f);
++        line = next;
++      }
++    } else if (data) {
+       fwrite(data, 1, n, f);
++    }
+     if (data && n && data[n - 1] != '\n')
+       fputc('\n', f);
+     // (force-gfx-mt wins over graphics jobs: libunity's CalculateGfxDeviceThreadingMode returns "a render thread"
+diff --git a/source/libc_shim.c b/source/libc_shim.c
+index 1451fb9..2bee9d0 100644
+--- a/source/libc_shim.c
++++ b/source/libc_shim.c
+@@ -189,7 +189,12 @@ static long futex_wait(const uint32_t *word, uint32_t val, const struct timespec
+     if (ns < 0)
+       ns = 0;
+   }
+-  const Result rc = svcWaitForAddress((void *)word, ArbitrationType_WaitIfEqual, (s32)val, ns);
++  extern void ob_poll(void);
++  ob_poll();
++  // A bounded wait gives the guest a legal spurious wake for signal delivery.
++  const int sliced = ns < 0 || ns > 8000000;
++  const Result rc = svcWaitForAddress((void *)word, ArbitrationType_WaitIfEqual, (s32)val, sliced ? 8000000 : ns);
++  if (sliced && rc == KERNELRESULT(TimedOut)) { ob_poll(); return 0; }
+   if (R_SUCCEEDED(rc))
+     return 0;
+   if (rc == KERNELRESULT(InvalidState)) { // the word no longer holds val
+@@ -443,11 +448,40 @@ int waitpid_fake(int pid, int *status, int options) {
+ }
+ int kill_fake(int pid, int sig) { (void)pid; (void)sig; return 0; }
+ unsigned alarm_fake(unsigned sec) { (void)sec; return 0; }
+-void *signal_fake(int sig, void *handler) { (void)sig; (void)handler; return NULL; }
++// Bionic LP64 sigaction layout. This is a cooperative bridge for the
++// collector, not a kernel signal frame or a general Unix signal facility.
++typedef struct {
++  int flags;
++  void *fn;
++  uint64_t mask;
++  void *restorer;
++} ObAction;
++static ObAction actions[65];
++static Mutex action_lock;
+ int sigaction_fake(int sig, const void *act, void *oact) {
+-  (void)sig; (void)act; (void)oact;
++  if (sig < 1 || sig > 64) { errno = 22; return -1; }
++  mutexLock(&action_lock);
++  ObAction old = actions[sig];
++  if (act) actions[sig] = *(const ObAction *)act;
++  if (oact) *(ObAction *)oact = old;
++  mutexUnlock(&action_lock);
++  if (act && config.log_all)
++    log_printf("[gc] action %d %p flags %x", sig, ((const ObAction *)act)->fn, ((const ObAction *)act)->flags);
+   return 0;
+ }
++void *signal_fake(int sig, void *handler) {
++  ObAction old, act = {.fn = handler};
++  return sigaction_fake(sig, &act, &old) ? (void *)-1 : old.fn;
++}
++void ob_dispatch(int sig) {
++  ObAction a;
++  if (sigaction_fake(sig, NULL, &a) || (uintptr_t)a.fn <= 1) return;
++  if (config.log_all) log_printf("[gc] handle %d on %p", sig, (void *)pthread_self());
++  if (a.flags & 4) {
++    int info[32] = {sig};
++    ((void (*)(int, void *, void *))a.fn)(sig, info, NULL);
++  } else ((void (*)(int))a.fn)(sig);
++}
+ int sigprocmask_fake(int how, const void *set, void *oset) {
+   (void)how; (void)set; (void)oset;
+   return 0;
+@@ -525,6 +559,19 @@ static int open_writes(int flags) {
+ }
+ 
+ // debug (log_fs): the game's saves traced call by call (which calls, what sizes): fds of paths with these names
++// libnx returns inode zero on SD. IL2CPP checks (device,inode) for
++// file sharing while the save and its backup are open simultaneously.
++static uint64_t save_ids[1024];
++static uint64_t save_id(const char *p) {
++  if (!p || !strstr(p, "/Saves/")) return 0;
++  uint64_t id = 14695981039346656037ull;
++  while (*p) {
++    unsigned char c = *p++;
++    if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
++    id = (id ^ c) * 1099511628211ull;
++  }
++  return id;
++}
+ static uint8_t s_traced[1024];
+ static u64 s_trace_t0[1024];
+ 
+@@ -583,7 +630,8 @@ static int open_mapped(const char *p, int flags, int mode) {
+     vfs_note_real(p);
+   log_open("open", p, fd);
+   if (fd >= 0 && fd < 1024) {
+-    s_traced[fd] = config.log_fs && traced_path(p);
++    save_ids[fd] = save_id(p);
++    s_traced[fd] = config.log_fs && (save_ids[fd] || traced_path(p));
+     s_trace_t0[fd] = t_open;
+     if (s_traced[fd])
+       log_printf("[save] open %s flags 0x%x -> fd %d in %.1f ms", p, flags, fd,
+@@ -708,6 +756,7 @@ int close_fake(int fd) {
+   if (epoll_close_fake(fd) || pipe_close_fake(fd))
+     return 0;
+   net_forget_fd(fd);
++  if (fd >= 0 && fd < 1024) save_ids[fd] = 0;
+   int result = close(fd);
+   if (result < 0)
+     errno = net_errno_to_linux(errno);
+@@ -942,9 +991,10 @@ int stat_fake(const char *path, struct bionic_stat *st) {
+   }
+   struct stat real;
+   const int ret = stat(p, &real);
+-  if (ret == 0)
++  if (ret == 0) {
+     convert_stat(&real, st);
+-  else
++    if (!st->st_ino) st->st_ino = save_id(p);
++  } else
+     errno = net_errno_to_linux(errno);
+   return ret;
+ }
+@@ -967,9 +1017,10 @@ int fstat_fake(int fd, struct bionic_stat *st) {
+   }
+   struct stat real;
+   const int ret = is_dirfd_fake(fd) ? dirfd_stat_fake(fd, &real) : fstat(fd, &real);
+-  if (ret == 0)
++  if (ret == 0) {
+     convert_stat(&real, st);
+-  else
++    if (!st->st_ino) st->st_ino = fd >= 0 && fd < 1024 ? save_ids[fd] : 0;
++  } else
+     errno = net_errno_to_linux(errno);
+   return ret;
+ }
+diff --git a/source/log.c b/source/log.c
+index 04bf074..9204490 100644
+--- a/source/log.c
++++ b/source/log.c
+@@ -40,6 +40,7 @@ static Thread s_writer;
+ static void start_thread(void);
+ 
+ void log_init(const char *dir) {
++#ifdef SD_LOG
+   char path[600], prev[600];
+   snprintf(path, sizeof(path), "%s/debug.log", dir);
+   snprintf(prev, sizeof(prev), "%s/debug.prev.log", dir);
+@@ -47,6 +48,7 @@ void log_init(const char *dir) {
+   rename(path, prev);
+   s_log = fopen(path, "w");
+   start_thread();
++#endif
+ }
+ 
+ // the buffer's lines into the file (s_file held, or not to be had: a crash)
+@@ -100,6 +102,7 @@ static void start_thread(void) {
+ }
+ 
+ void log_boot_done(void) {
++  if (!s_log) return;
+   s_boot_done = 1;
+   start_thread();
+   if (!s_async)
+diff --git a/source/main.c b/source/main.c
+index d6c0627..cf9fef9 100644
+--- a/source/main.c
++++ b/source/main.c
+@@ -1,27 +1,12 @@
+-/* main.c -- Sonic Dream Team (Project Dream's Android build) on the Switch
+- *
+- * Start-up:
+- *   1. setup screen: find sdt.apk (tools/prepare made it from the player's own
+- *      macOS game and Project Dream), extract its two native libraries
+- *   2. the linker's "system": libc & co, Vulkan (vkdk on deko3d), the NDK
+- *      (android_ndk.c), OpenSL ES (opensles.c); the Java world (jni.c,
+- *      java_*.c)
+- *   3. libunity.so (Unity's Android player 2022.3.54f1) and libil2cpp.so
+- *      (Project Dream's loader, which maps the Mac game's arm64 code; its
+- *      Switch parts in pd_shim.c), then what UnityPlayer does on Android:
+- *      initJni, the surface, resume, focus
+- *   4. the frame loop: the controller (as Project Dream's ControllerInput
+- *      publishes it), touch, nativeRender; Unity owns the Vulkan swapchain and
+- *      presents by itself
+- *
+- * Much of the loader is mkt_nx's (Mario Kart Tour on the Switch: the same
+- * Unity 2022.3 Android player).
++/* OpenBonk on Switch. Load the packed ARM64 Android player and IL2CPP
++ * runtime, then drive Unity through JNI. vkdk presents via deko3d.
+  *
+  * This software may be modified and distributed under the terms
+  * of the MIT license.  See the LICENSE file for details.
+  */
+ 
+ #include <errno.h>
++#include <netinet/in.h>
+ #include <malloc.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+@@ -40,11 +25,9 @@
+ #include "log.h"
+ #include "net_shim.h"
+ #include "paths.h"
+-#include "pd_shim.h"
+ #include "prof.h"
+ #include "pthr.h"
+ #include "rumble.h"
+-#include "saltynx.h"
+ #include "save_writer.h"
+ #include "sandbox.h"
+ #include "setup_ui.h"
+@@ -67,8 +50,8 @@ void __libnx_initheap(void) {
+   } else {
+     svcGetInfo(&mem_available, InfoType_TotalMemorySize, CUR_PROCESS_HANDLE, 0);
+     svcGetInfo(&mem_used, InfoType_UsedMemorySize, CUR_PROCESS_HANDLE, 0);
+-    if (mem_available > mem_used + 0x200000)
+-      size = (mem_available - mem_used - 0x200000) & ~0x1FFFFF;
++    if (mem_available > mem_used + 0x2000000)
++      size = (mem_available - mem_used - 0x2000000) & ~0x1FFFFF;
+     if (size == 0)
+       size = 0x2000000 * 16;
+     Result rc = svcSetHeapSize(&addr, size);
+@@ -123,27 +106,109 @@ static void setup_linker(void) {
+   so_set_system_symbols(all, n);
+   so_set_stdcxx_symbols(dynlib_stdcxx, dynlib_numstdcxx);
+   so_add_search_dir(path_lib());
+-  // the engine is patched in place (debug traps); Project Dream's loader is
+-  // hooked (pd_shim.c)
+-  so_set_patchable("libunity.so");
+-  pd_shim_init();
++
+ }
+ 
+ // --- vkdk ---------------------------------------------------------------------------
+ 
++// Request only the system's handheld profile. Keep the docked configuration
++// untouched and skip the change if the original cannot be saved.
++static u32 original_handheld, selected_handheld;
++static bool changed_handheld;
++
++static void select_handheld(void) {
++  if (R_FAILED(apmInitialize())) return;
++  if (R_SUCCEEDED(apmGetPerformanceConfiguration(ApmPerformanceMode_Normal, &original_handheld))) {
++    selected_handheld = original_handheld;
++    const u32 profiles[] = {0x92220008u, 0x00020004u}; // 460.8 MHz, then 384 MHz
++    for (unsigned i = 0; i < 2; ++i) {
++      if (original_handheld == profiles[i]) break;
++      if (R_SUCCEEDED(apmSetPerformanceConfiguration(ApmPerformanceMode_Normal, profiles[i]))) {
++        selected_handheld = profiles[i];
++        changed_handheld = true;
++        break;
++      }
++    }
++#ifdef SD_LOG
++    if (__nxlink_host.s_addr)
++      printf("[apm] handheld original=%08x selected=%08x\n", original_handheld, selected_handheld);
++#endif
++  }
++  apmExit();
++}
++
++static void restore_handheld(void) {
++  if (!changed_handheld || R_FAILED(apmInitialize())) return;
++  u32 active;
++  if (R_SUCCEEDED(apmGetPerformanceConfiguration(ApmPerformanceMode_Normal, &active)) &&
++      active == selected_handheld) {
++    Result rc = apmSetPerformanceConfiguration(ApmPerformanceMode_Normal, original_handheld);
++#ifdef SD_LOG
++    if (__nxlink_host.s_addr)
++      printf("[apm] restore=%08x result=%08x\n", original_handheld, rc);
++#endif
++    (void)rc;
++  }
++  apmExit();
++}
++
++extern int bonk_playing(void);
++#ifdef SD_LOG
++// Count actual presents, including stalls between frames. Separate samples
++// when Unity hands control to an overlay, or changes the presentation size.
++static int compare_ns(const void *a, const void *b) {
++  u64 x = *(const u64 *)a, y = *(const u64 *)b;
++  return (x > y) - (x < y);
++}
++static void profile_present(uint32_t w, uint32_t h) {
++  extern void ob_present_thread(void);
++  ob_present_thread();
++  static u64 last, gpu, intervals[120], total;
++  static unsigned count, late, width, height;
++  static int playing;
++  u64 now = armGetSystemTick();
++  int active = bonk_playing();
++  VkdkStats stats;
++  if (!last || active != playing || w != width || h != height) {
++    last = now;
++    gpu = vkdkGpuBusyTotalNs();
++    vkdkTakeStats(&stats);
++    count = late = total = 0;
++    width = w;
++    height = h;
++    playing = active;
++    return;
++  }
++  u64 ns = armTicksToNs(now - last);
++  last = now;
++  intervals[count++] = ns;
++  total += ns;
++  late += ns > 16666667;
++  if (count < 120) return;
++  vkdkTakeStats(&stats);
++  u64 busy = vkdkGpuBusyTotalNs();
++  qsort(intervals, count, sizeof *intervals, compare_ns);
++  double unit = 1e6 * count;
++  extern u32 handheld_gpu_hz(void);
++  char report[384];
++  snprintf(report, sizeof report, "[frames] %ux%u play=%d n=%u fps=%.2f mean_ms=%.2f p95_ms=%.2f max_ms=%.2f over_budget=%u "
++             "gpu_ms=%.2f fence_ms=%.2f acquire_ms=%.2f draws=%.1f submits=%.1f gpu_hz=%u",
++             w, h, active, count, 1e9 * count / total, total / unit, intervals[113] / 1e6,
++             intervals[119] / 1e6, late, (busy - gpu) / unit, stats.fence_wait_ns / unit,
++             stats.acquire_ns / unit, (double)stats.draws / count, (double)stats.submits / count, handheld_gpu_hz());
++  log_printf("%s", report);
++  if (__nxlink_host.s_addr) puts(report);
++  gpu = busy;
++  count = late = total = 0;
++}
++#endif
++
+ static void vkdk_log(const char *line) {
+   log_printf("[vkdk] %s", line);
+ }
+ 
+ void android_window_prepare(void); // android_ndk.c
+ 
+-// Each presented frame: Status Monitor's FPS and resolutions (SaltyNX, saltynx.c) -- the picture Unity draws and
+-// the screen it is shown on
+-static void on_present(uint32_t w, uint32_t h) {
+-  const int docked = appletGetOperationMode() == AppletOperationMode_Console;
+-  saltynx_present(w, h, docked ? 1920 : 1280, docked ? 1080 : 720);
+-}
+-
+ // --- memory ---------------------------------------------------------------------------------
+ // Round 11: the GPU's memory (vkdk's blocks, from the same heap as everything) could not get a 7.5 MB piece late in
+ // a session and Unity crashed. [mem]: the heap in use and free, the largest free piece (probed), the GPU's memory,
+@@ -186,8 +251,10 @@ static void setup_vulkan(void) {
+   char p[600];
+   vkdkSetLowMemoryHook(low_memory);
+   vkdkSetLogCallback(vkdk_log);
++#ifdef SD_LOG
++  vkdkSetPresentHook(profile_present);
++#endif
+   vkdkSetWindowPrepare(android_window_prepare);
+-  vkdkSetPresentHook(on_present);
+   snprintf(p, sizeof p, "%s/shaders", path_internal());
+   mkdir(p, 0777);
+   snprintf(p, sizeof p, "%s/shaders/dksh.cache", path_internal());
+@@ -240,49 +307,45 @@ int test_script_poll(float *x, float *y, int *back);
+ int test_script_focus(void);
+ int test_script_dock(void);
+ void test_script_pad(u64 *held, int *lx, int *ly, int *rx, int *ry);
+-// Project Dream's list screens (Achievements): while one is open the D-pad and the left stick move its selection
+-// (pd_list_move), once at once and then repeated while held, faster the further the stick is pushed. The game gets
+-// no directions meanwhile (pd_shim_pad), so the menu behind the list stays where it is.
+-static void list_keys(u64 held, int ly) {
+-  static int s_held;  // the direction held now (1 up, -1 down)
+-  static u64 s_next;  // when a held direction repeats
+-  static u64 s_tick;  // when the list's tick last played
+-  int dir = 0;
+-  float speed = 1.f;
+-  const int open = pd_list_open();
+-  static int s_was_open = -1;
+-  if (open != s_was_open) { // (for a menu that will not close: where the list stood)
+-    if (s_was_open >= 0)
+-      log_printf("[ui] Project Dream's list screen %s", open ? "opened" : "closed");
+-    s_was_open = open;
++// Unity's Android input code requests pointer capture only in active gameplay.
++// Release old keys before changing contexts. A held key must be lifted before
++// it can activate the next screen (especially jump and menu confirmation).
++static void pad_keys(u64 held) {
++  extern void input_key(int, int);
++  static u64 previous, blocked;
++  static int was_playing;
++  static const struct { u64 buttons; int menu, play; } map[] = {
++    { HidNpadButton_A | HidNpadButton_R, 66, 62 }, // enter / space
++    { HidNpadButton_B | HidNpadButton_L, 111, 113 }, // escape / left ctrl
++    { HidNpadButton_X, 33, 33 }, // E
++    { HidNpadButton_ZR | HidNpadButton_Minus, 0, 61 }, // tab
++    { HidNpadButton_StickL, 0, 59 }, // shift
++    { HidNpadButton_Up, 19, 0 }, { HidNpadButton_Down, 20, 0 },
++    { HidNpadButton_Left, 21, 0 }, { HidNpadButton_Right, 22, 0 },
++    { HidNpadButton_Plus, 111, 111 }
++  };
++  int play = bonk_playing();
++  if (play != was_playing) blocked |= previous;
++  blocked &= held;
++  held &= ~blocked;
++  // Multiple physical buttons may map to the same Android key.
++  u64 old_keys[2] = {0}, new_keys[2] = {0};
++  for (size_t i = 0; i < sizeof map / sizeof *map; ++i) {
++    int a = was_playing ? map[i].play : map[i].menu;
++    int b = play ? map[i].play : map[i].menu;
++    if (a && (previous & map[i].buttons)) old_keys[a/64] |= 1ull << (a%64);
++    if (b && (held & map[i].buttons)) new_keys[b/64] |= 1ull << (b%64);
+   }
+-  if (open) {
+-    const float sy = (float)ly / 32767.f;
+-    if ((held & HidNpadButton_Up) || sy > 0.5f)
+-      dir = 1;
+-    else if ((held & HidNpadButton_Down) || sy < -0.5f)
+-      dir = -1;
+-    if (!(held & (HidNpadButton_Up | HidNpadButton_Down)))
+-      speed = sy > 0 ? sy : -sy;
+-  }
+-  const u64 now = armGetSystemTick();
+-  if (!dir) {
+-    s_held = 0;
+-    return;
+-  }
+-  int sound = 1;
+-  if (dir != s_held) { // a new push: at once, repeating after 350 ms
+-    s_held = dir;
+-    s_next = now + armNsToTicks(350000000ull);
+-  } else if (now < s_next) {
+-    return;
+-  } else { // held: every 160 ms, down to 60 ms with the stick all the way; its tick 4 times a second at most
+-    s_next = now + armNsToTicks((u64)(160000000.0f - 100000000.0f * (speed > 1.f ? 1.f : speed)));
+-    sound = now - s_tick >= armNsToTicks(250000000ull);
+-  }
+-  if (sound)
+-    s_tick = now;
+-  pd_list_move(dir > 0 ? -1 : 1, sound); // (up = the row before)
++  for (int down = 0; down < 2; ++down)
++    for (int i = 0; i < 2; ++i) {
++      u64 changes = (new_keys[i] ^ old_keys[i]) & (down ? new_keys[i] : old_keys[i]);
++      while (changes) {
++        input_key(i * 64 + __builtin_ctzll(changes), down);
++        changes &= changes - 1;
++      }
++    }
++  previous = held;
++  was_playing = play;
+ }
+ 
+ static void poll_input(void) {
+@@ -291,8 +354,9 @@ static void poll_input(void) {
+   const HidAnalogStickState ls = padGetStickPos(&s_pad, 0), rs = padGetStickPos(&s_pad, 1);
+   int lx = ls.x, ly = ls.y, rx = rs.x, ry = rs.y;
+   test_script_pad(&held, &lx, &ly, &rx, &ry);
+-  pd_shim_pad(held, lx, ly, rx, ry, padIsConnected(&s_pad) || held);
+-  list_keys(held, ly);
++  extern void bonk_pad(u64, int, int, int, int);
++  bonk_pad(held, lx, ly, rx, ry);
++  pad_keys(held);
+ 
+   // the touchscreen reports in 1280x720 panel pixels; Unity's window may be 1080p
+   float sx_, sy_;
+@@ -361,6 +425,7 @@ static void NX_NORETURN leave_now(void) {
+   if (__atomic_exchange_n(&s_leaving, 1, __ATOMIC_ACQ_REL))
+     for (;;)
+       svcSleepThread(1000000000ll);
++  restore_handheld();
+   sw_flush_all(8000000000ull); // the game's last saves on the card
+   fflush(NULL);
+   log_printf("[main] out");
+@@ -390,7 +455,7 @@ int main(int argc, char **argv) {
+              "The port is running from %s,\n"
+              "which is not a folder of its own.\n\n"
+              "Put " PORT_NAME ".nro in its own folder, like\n"
+-             "/switch/" PORT_NAME "/, together with sdt.apk.",
++             "/switch/" PORT_NAME "/, together with OpenBonk.apk.",
+              path_base()[0] ? path_base() : "/");
+     setup_ui_message("Move the port into its own folder", msg);
+     setup_ui_close();
+@@ -403,10 +468,6 @@ int main(int argc, char **argv) {
+   write_config(path_config());
+   pthr_dedicate_main_core();
+   paths_make_dirs();
+-  paths_fix_bundle_marker();
+-  void glyphs_install(void);
+-  glyphs_install(); // (the Switch's button icons, built in)
+-
+   const char *kerr = so_check_kernel();
+   if (kerr)
+     fatal_error("%s", kerr);
+@@ -416,7 +477,7 @@ int main(int argc, char **argv) {
+   log_printf("[main] heap %u MB", heap_mb);
+   if (heap_mb < 2000)
+     fatal_error("Not enough memory (%u MB).\n\n"
+-                "Sonic Dream Team needs the console's full memory:\n"
++                "OpenBonk needs the console's full memory:\n"
+                 "start hbmenu by holding R while launching any\n"
+                 "installed game, then start this port from there.",
+                 heap_mb);
+@@ -443,41 +504,44 @@ int main(int argc, char **argv) {
+   if (config.fmod_off)
+     setenv("SDT_NO_FMOD", "1", 1);
+   vmem_init();
+-  net_init();
++  if (net_init() && __nxlink_host.s_addr) {
++    if (nxlinkStdio() >= 0) setvbuf(stdout, NULL, _IOLBF, 0);
++  }
++  select_handheld();
+   setup_vulkan();
+   setup_linker();
+   pthr_install_fake_tls(); // before any game code: its stack-guard reads
+   jni_init();
+   input_init();
+-  rumble_init();
++
+   java_android_screen_changed();
+ 
+   padConfigureInput(1, HidNpadStyleSet_NpadStandard);
+   padInitializeDefault(&s_pad);
+   hidInitializeTouchScreen();
+ 
+-  setup_ui_progress("Starting Sonic Dream Team", "Loading the game's libraries", 0);
++  setup_ui_progress("Starting OpenBonk", "Loading the game's libraries", 0);
++  extern void openbonk_ui_looper(void);
++  openbonk_ui_looper();
+   unity_load();
+-  pd_shim_java_init();
++
+   media_ndk_java_init();
+ 
+   // the console's setup screen hands the window to Unity's Vulkan swapchain
+   setup_ui_close();
+   android_window_init(screen_width, screen_height);
+   vkdkSetSurfaceSize(screen_width, screen_height);
+-  void sampler_start(Handle main_thread);
+-  sampler_start(threadGetCurHandle());
+   unity_start();
+ 
+   appletHook(&s_hook, applet_hook, NULL);
+-  saltynx_init();
++
+   watchdog_init();
+-  prof_init();
++
++#ifdef SD_LOG
+   test_script_init();
++#endif
+   int focused = 1;
+   unsigned frames = 0;
+-  u64 t_last = armGetSystemTick(), engine_ticks = 0, engine_max = 0, frame_at = 0;
+-  unsigned over20 = 0, over34 = 0, over50 = 0;
+   while (appletMainLoop()) {
+     const int scripted = test_script_focus();
+     if (s_focus_changed || scripted >= 0) {
+@@ -512,28 +576,17 @@ int main(int argc, char **argv) {
+         unity_surface_changed();
+       }
+     }
+-    void unity_even30_wait(void);
+-    unity_even30_wait(); // (drs.c's even 30: this frame two refreshes after the last)
+     poll_input();
+-    const u64 f0 = armGetSystemTick();
+-    if (frame_at) {
+-      void drs_frame(uint64_t period_ns);
+-      drs_frame(armTicksToNs(f0 - frame_at));
+-      const u64 period = armTicksToNs(f0 - frame_at) / 1000000;
+-      over20 += period > 20, over34 += period > 34, over50 += period > 50;
+-    }
+-    frame_at = f0;
+     if (!unity_frame()) {
+       log_printf("[main] the engine asked to quit");
+       break;
+     }
+-    const u64 fdt = armGetSystemTick() - f0;
+-    engine_ticks += fdt;
+-    if (fdt > engine_max)
+-      engine_max = fdt;
++    extern void ob_visibility(int);
++    ob_visibility(bonk_playing());
+     frames++;
+-    unity_tune_frame(frames);
++
+     watchdog_beat();
++#ifdef SD_LOG
+     // debug: captures of the screen at the seconds config capture_at lists
+     if (config.capture_at[0]) {
+       static u64 t0;
+@@ -558,90 +611,8 @@ int main(int argc, char **argv) {
+           p++;
+       }
+     }
+-    if (frames == 600 || frames == 1800) { // (the game's image is in by now; a second try should it not be)
+-      const so_module *lu = so_find_loaded("libunity.so");
+-      if (lu)
+-        pd_direct_api(lu->base + lu->text_size, lu->base + lu->size);
+-      void unity_log_settings(void);
+-      unity_log_settings();
+-
+-    }
+-    if (frames == 600) {
+-      log_boot_done();
+-      int unity_diag_srp_batcher(int *setting);
+-      int srp_setting = -1;
+-      const int srp = unity_diag_srp_batcher(&srp_setting);
+-      log_printf("[unity] graphics threading mode %d (2 a render thread, 3 graphics jobs, 4 native jobs); SRP Batcher "
+-                 "%d (GraphicsSettings %d)", unity_gfx_threading_mode(), srp, srp_setting);
+-    }
+-    if (frames % 600 == 0) {
+-      const u64 now = armGetSystemTick();
+-      const double secs = (double)armTicksToNs(now - t_last) / 1e9;
+-      size_t vres, vcom;
+-      vmem_stats(&vres, &vcom);
+-      char cpu[400];
+-      pthr_cpu_report(cpu, sizeof cpu, 6);
+-      VkdkStats vs;
+-      vkdkTakeStats(&vs);
+-      unsigned stops = 0;
+-      pd_shim_gc_stats(&stops);
+-      const double ms = 1e3 / 600.0 / 19200000.0;
+-      log_printf("[perf] frame %u: %.1f fps, %.1f ms (over 20 ms %u, 34 ms %u, 50 ms %u of 600); engine %.1f ms "
+-                 "(max %.0f); draws %.0f a frame, submits %.1f, shaders compiled %llu (%.0f ms), loaded %llu; GC "
+-                 "thread stops %u; %zu MB reserved, %zu MB committed; GPU fence waits %.1f ms, acquires %.1f ms a "
+-                 "frame; cpu %s",
+-                 frames, 600.0 / secs, secs * 1e3 / 600.0, over20, over34, over50, (double)engine_ticks * ms,
+-                 (double)engine_max * ms * 600.0, (double)vs.draws / 600.0, (double)vs.submits / 600.0,
+-                 (unsigned long long)vs.variants_compiled, (double)vs.variant_compile_ns / 1e6,
+-                 (unsigned long long)vs.variants_loaded, stops, vres >> 20, vcom >> 20, vs.fence_wait_ns / 6e8,
+-                 vs.acquire_ns / 6e8, cpu);
+-      u64 io_calls, io_small, io_bytes, io_ns;
+-      io_take_stats(&io_calls, &io_small, &io_bytes, &io_ns);
+-      u64 maps, map_bytes;
+-      mmap_file_stats(&maps, &map_bytes);
+-      u64 vs_skip, vs_wait;
+-      void unity_pacing_take(u64 *skipped, u64 *waited);
+-      unity_pacing_take(&vs_skip, &vs_wait);
+-      if (vs_skip)
+-        log_printf("[pacing] %llu frames went without Unity's vsync wait, %llu waited",
+-                   (unsigned long long)vs_skip, (unsigned long long)vs_wait);
+-      u64 srp_yes, srp_no;
+-      unity_diag_take(&srp_yes, &srp_no);
+-      if (srp_yes || srp_no)
+-        log_printf("[srp] SRP Batcher: %.0f render nodes a frame batched, %.0f refused (drawn one by one)",
+-                   srp_yes / 600.0, srp_no / 600.0);
+-      unsigned gc_n;
+-      double gc_total, gc_max;
+-      pd_shim_gc_pauses(&gc_n, &gc_total, &gc_max);
+-      if (gc_n)
+-        log_printf("[gc] %u stops of the world, %.0f ms in all, the longest %.0f ms", gc_n, gc_total, gc_max);
+-      void unity_find_report(void);
+-      unity_find_report();
+-      void drs_report(void);
+-      drs_report();
+-      mem_report();
+-      void clocks_report(void);
+-      clocks_report();
+-      u64 sv_n, sv_bytes, sv_written, sv_ns, sv_max;
+-      sw_stats(&sv_n, &sv_bytes, &sv_written, &sv_ns, &sv_max);
+-      if (sv_n || sv_written)
+-        log_printf("[save] the game saved %llu times (%.0f KB); %llu writes on the card by the save thread, %.0f ms "
+-                   "there, the slowest %.0f ms",
+-                   (unsigned long long)sv_n, sv_bytes / 1024.0, (unsigned long long)sv_written, sv_ns / 1e6,
+-                   sv_max / 1e6);
+-      u64 c_hits, c_card, c_direct;
+-      unsigned c_blocks;
+-      fs_cache_stats(&c_hits, &c_card, &c_direct, &c_blocks);
+-      if (io_calls || maps)
+-        log_printf("[io] %llu reads (%llu under 16 KB), %.1f MB, %.0f ms reading; %llu file mappings, %.1f MB; card "
+-                   "reads: %llu blocks + %llu direct, %llu from the cache (%u blocks kept)",
+-                   (unsigned long long)io_calls, (unsigned long long)io_small, io_bytes / 1048576.0, io_ns / 1e6,
+-                   (unsigned long long)maps, map_bytes / 1048576.0, (unsigned long long)c_card,
+-                   (unsigned long long)c_direct, (unsigned long long)c_hits, c_blocks);
+-      engine_ticks = engine_max = 0;
+-      over20 = over34 = over50 = 0;
+-      t_last = now;
+-    }
++#endif
++    if (frames == 600) log_boot_done();
+   }
+ 
+   // The game's Exit: the engine's pause (OnApplicationPause: the game's and Unity's saves), every open file flushed,
+@@ -657,3 +628,12 @@ int main(int argc, char **argv) {
+   leave_now();
+   return 0;
+ }
++
++// The legacy SubmitGpfifo path on firmware-less Ryubing rejects a 536-entry
++// submission. Use libnx's own early flush so fences stay in command order.
++extern Result __real_nvGpuChannelAppendEntry(NvGpuChannel*, iova_t, size_t, u32, u32);
++Result __wrap_nvGpuChannelAppendEntry(NvGpuChannel *c, iova_t start, size_t n, u32 flags, u32 reserve) {
++  if (hosversionBefore(4,0,0) && reserve < GPFIFO_QUEUE_SIZE - 384)
++    reserve = GPFIFO_QUEUE_SIZE - 384;
++  return __real_nvGpuChannelAppendEntry(c, start, n, flags, reserve);
++}
+diff --git a/source/paths.h b/source/paths.h
+index 2a89836..04634bc 100644
+--- a/source/paths.h
++++ b/source/paths.h
+@@ -17,7 +17,7 @@
+ #ifndef PATHS_H
+ #define PATHS_H
+ 
+-#define PORT_NAME "projectdream_nx"
++#define PORT_NAME "openbonk-unity"
+ 
+ // Resolve the base directory from argv[0] (else the cwd). Call once at startup.
+ void paths_init(const char *argv0);
+diff --git a/source/pthr.c b/source/pthr.c
+index c824e62..e6c464f 100644
+--- a/source/pthr.c
++++ b/source/pthr.c
+@@ -372,6 +372,7 @@ typedef struct ThreadRec {
+   Handle handle;     // set by the thread itself, before the start routine
+   uintptr_t stack_lo, stack_hi;
+   char name[16];     // pthread_setname_np / prctl(PR_SET_NAME)
++  u64 pending;
+   u64 cpu_last;      // its CPU ticks at the last report (pthr_cpu_report)
+ } ThreadRec;
+ 
+@@ -414,7 +415,43 @@ static void stack_of_current(uintptr_t *lo, uintptr_t *hi) {
+ 
+ static ThreadRec s_main_rec;
+ 
++// IL2CPP delivers its stop and restart requests to individual pthreads.
++// Dispatch only at guest wait boundaries, on the target thread's own stack.
++static __thread ThreadRec *current_rec;
++static __thread u64 dispatching;
++extern void ob_dispatch(int sig);
++
++int ob_signal_thread(pthread_t t, int sig) {
++  if (sig != 0 && sig != 24 && sig != 30) return 22;
++  mutexLock(&thr_lock);
++  ThreadRec *r = t == s_main_rec.thread ? &s_main_rec : find_locked(t);
++  if (r && sig) {
++    if (config.log_all) log_printf("[gc] send %d to %p %s", sig, (void *)t, r->name);
++    __atomic_fetch_or(&r->pending, 1ull << (sig - 1), __ATOMIC_RELEASE);
++  }
++  mutexUnlock(&thr_lock);
++  return r ? 0 : 3;
++}
++
++void ob_poll(void) {
++  // Most Unity waits have no GC request. Only take write ownership of
++  // the thread record when a sender has actually queued a signal.
++  if (!current_rec || !__atomic_load_n(&current_rec->pending, __ATOMIC_ACQUIRE)) return;
++  u64 bits = __atomic_exchange_n(&current_rec->pending, 0, __ATOMIC_ACQUIRE) & ~dispatching;
++  while (bits) {
++    int index = __builtin_ctzll(bits);
++    u64 bit = 1ull << index;
++    bits &= ~bit;
++    dispatching |= bit;
++    int saved = errno;
++    ob_dispatch(index + 1);
++    errno = saved;
++    dispatching &= ~bit;
++  }
++}
++
+ void pthr_register_main(void) {
++  current_rec = &s_main_rec;
+   s_main_rec.thread = pthread_self();
+   s_main_rec.handle = threadGetCurHandle();
+   stack_of_current(&s_main_rec.stack_lo, &s_main_rec.stack_hi);
+@@ -585,6 +622,7 @@ static void *thread_trampoline(void *p) {
+   stack_of_current(&r->stack_lo, &r->stack_hi);
+   __atomic_store_n(&r->handle, threadGetCurHandle(), __ATOMIC_RELEASE);
+   sched_guest();
++  current_rec = r;
+   void *ret = r->start(r->arg);
+   __atomic_store_n(&r->finished, 1, __ATOMIC_RELEASE);
+   return ret;
+diff --git a/source/test_script.c b/source/test_script.c
+index e6f8f42..ec5bf67 100644
+--- a/source/test_script.c
++++ b/source/test_script.c
+@@ -102,6 +102,13 @@ void test_script_init(void) {
+   char line[160];
+   int anchor = 0;
+   while (s_n < 256 && fgets(line, sizeof line, f)) {
++#ifdef SD_LOG
++    if (!strncmp(line, "cpu_sample", 10)) {
++      extern void ob_sample_start(int);
++      ob_sample_start(strstr(line, "stacks") != NULL);
++      continue;
++    }
++#endif
+     Step st = { .anchor = anchor };
+     // "p2" after the time: player 2's controller ("40 p2 hold A 5")
+     char *p2 = strstr(line, " p2 ");
+@@ -109,7 +116,7 @@ void test_script_init(void) {
+       memmove(p2, p2 + 3, strlen(p2 + 3) + 1);
+       st.p2 = 1;
+     }
+-    char what[16];
++    char what[24];
+     if (line[0] == '@') {
+       anchor = 0;
+       for (int a = 1; a < 5; a++)
+@@ -117,7 +124,7 @@ void test_script_init(void) {
+           anchor = a;
+       continue;
+     }
+-    if (line[0] == '#' || sscanf(line, "%f %15s", &st.at, what) != 2)
++    if (line[0] == '#' || sscanf(line, "%f %23s", &st.at, what) != 2)
+       continue;
+     if (!strcmp(what, "tap") && sscanf(line, "%*f %*s %f %f", &st.x, &st.y) == 2)
+       s_steps[s_n++] = st;
+@@ -137,6 +144,12 @@ void test_script_init(void) {
+       st.key = what[0] == 'r' ? 4 : 3, s_pads[s_npads++ % 128] = st;
+     else if (!strcmp(what, "capture") && sscanf(line, "%*f %*s %f", &st.x) == 1)
+       st.key = 6, st.dur = 0.05f, s_pads[s_npads++ % 128] = st;
++    else if (!strcmp(what, "skip_depth_texture") && sscanf(line, "%*f %*s %f", &st.x) == 1)
++      st.key = 10, st.dur = 0.5f, s_pads[s_npads++ % 128] = st;
++    else if (!strcmp(what, "object_distance") && sscanf(line, "%*f %*s %f", &st.x) == 1 && st.x >= 0 && st.x <= 800)
++      st.key = 11, st.dur = 0.5f, s_pads[s_npads++ % 128] = st;
++    else if (!strcmp(what, "fog_cull") && sscanf(line, "%*f %*s %f", &st.x) == 1)
++      st.key = 9, st.dur = 0.5f, s_pads[s_npads++ % 128] = st;
+     else if (!strcmp(what, "census") && sscanf(line, "%*f %*s %f", &st.x) == 1)
+       st.key = 8, st.dur = 0.05f, s_pads[s_npads++ % 128] = st;
+     else if (!strcmp(what, "dock") && sscanf(line, "%*f %*s %f", &st.x) == 1)
+@@ -173,7 +186,16 @@ static void pad_of(int p2, u64 *held, int *lx, int *ly, int *rx, int *ry) {
+     const float now = since(p);
+     if (now < p->at || (now >= p->at + p->dur && p->key != 6))
+       continue;
+-    if (p->key == 8) { // once: the draw census of the next n frames (vkdk)
++    if (p->key == 11) {
++      config.object_distance = (int)p->x;
++      p->key = 0, p->dur = 0;
++    } else if (p->key == 10) {
++      config.skip_depth_texture = p->x != 0;
++      p->key = 0, p->dur = 0;
++    } else if (p->key == 9) {
++      config.fog_cull = p->x != 0;
++      p->key = 0, p->dur = 0;
++    } else if (p->key == 8) { // once: the draw census of the next n frames (vkdk)
+       vkdkDrawCensus((int)p->x);
+       log_printf("[script] draw census of %d frames", (int)p->x);
+       p->key = 0, p->dur = 0;
+diff --git a/source/unity.c b/source/unity.c
+index c42e15f..88bd269 100644
+--- a/source/unity.c
++++ b/source/unity.c
+@@ -34,7 +34,7 @@ so_module *g_il2cpp;
+ #define UP "com/unity3d/player/UnityPlayer"
+ 
+ static struct {
+-  void (*initJni)(void *env, void *thiz, void *ctx);
++  void (*initJni)(void *env, void *thiz, void *ctx, int32_t contextType);
+   void (*recreateGfxState)(void *env, void *thiz, int32_t which, void *surface);
+   void (*sendSurfaceChanged)(void *env, void *thiz);
+   uint8_t (*render)(void *env, void *thiz);
+@@ -76,41 +76,14 @@ static so_module *load_lib(const char *name) {
+ 
+ #define NATIVE(field, name)                                       \
+   do {                                                            \
+-    up.field = jni_native(UP, name);                              \
++    up.field = jni_native(UP, name); \
++    if (!up.field) up.field = jni_native(UP "ForActivityOrService", name);                              \
+     if (!up.field)                                                \
+       log_printf("[unity] UnityPlayer.%s was not registered", name); \
+   } while (0)
+ 
+-// debug: a trap at each listed libunity.so offset (Ryujinx prints the guest
+-// stack trace on one), for bisecting a crash the emulator cannot report
+-static void plant_traps(void) {
+-  const char *p = config.brk_unity;
+-  while (*p) {
+-    char *end;
+-    const unsigned long off = strtoul(p, &end, 16);
+-    if (end == p)
+-      break;
+-    const uint32_t brk = 0x00000077u; // udf #0x77: Ryujinx reports its address
+-    const int r = so_write_code((void *)(g_unity->base + off), &brk, 4);
+-    log_printf("[unity] trap at libunity.so+0x%lx: write %d, reads back %08x", off, r,
+-               *(volatile uint32_t *)(g_unity->base + off));
+-    p = end;
+-    while (*p == ',' || *p == ' ')
+-      p++;
+-  }
+-}
+-
+ void unity_load(void) {
+   g_unity = load_lib("libunity.so");
+-  plant_traps();
+-  void media_ndk_unity_patch(uintptr_t unity_base);
+-  media_ndk_unity_patch(g_unity->base);
+-  void unity_diag_init(uintptr_t unity_base);
+-  unity_diag_init(g_unity->base);
+-  void drs_init(uintptr_t unity_base);
+-  drs_init(g_unity->base);
+-  void unity_pacing_init(void);
+-  unity_pacing_init();
+   g_il2cpp = load_lib("libil2cpp.so");
+ 
+   NATIVE(initJni, "initJni");
+@@ -129,20 +102,20 @@ void unity_load(void) {
+   NATIVE(muteMasterAudio, "nativeMuteMasterAudio");
+   if (!up.initJni || !up.render || !up.recreateGfxState)
+     fatal_error("libunity.so did not register its UnityPlayer natives.\n"
+-                "This port needs the Unity 2022.3 build of the game.");
++                "This port needs the Unity 2023.2 build of the game.");
+ }
+ 
+ // The engine's graphics threading mode as it settled (libunity.so's global CreateGfxDevice sets; this build's):
+ // 2 a render thread, 3 graphics jobs, 4 native graphics jobs
+ int unity_gfx_threading_mode(void) {
+-  return g_unity ? *(volatile int *)(g_unity->base + 0x188dd38) : -1;
++  return -1;
+ }
+ 
+ void unity_start(void) {
+   void *env = jni_env();
+   void *thiz = jni_unity_player();
+   log_printf("[unity] initJni");
+-  up.initJni(env, thiz, jni_activity());
++  up.initJni(env, thiz, jni_activity(), 0);
+   log_printf("[unity] nativeRecreateGfxState(0, surface)");
+   up.recreateGfxState(env, thiz, 0, jni_surface());
+   if (up.sendSurfaceChanged)
+diff --git a/vkdk/src/vkdk_cmd.cpp b/vkdk/src/vkdk_cmd.cpp
+index bf3c512..b0f6a95 100644
+--- a/vkdk/src/vkdk_cmd.cpp
++++ b/vkdk/src/vkdk_cmd.cpp
+@@ -137,7 +137,10 @@ inline void FlushEpochs(VkCommandBuffer cb) {
+   const uint64_t ce = d->codeEpoch.load(std::memory_order_acquire);
+   if (de != cb->seenDescriptorEpoch || ce != cb->seenCodeEpoch) {
+     uint32_t flags = 0;
+-    if (de != cb->seenDescriptorEpoch) flags |= DkInvalidateFlags_Descriptors;
++    if (de != cb->seenDescriptorEpoch) {
++      flags |= DkInvalidateFlags_Descriptors;
++      cb->setsDirty[0] = ~0u;
++    }
+     if (ce != cb->seenCodeEpoch) flags |= DkInvalidateFlags_Shader;
+     FlushBarriers(cb);
+     dkCmdBufBarrier(cb->cmd, DkBarrier_None, flags);
+@@ -391,7 +394,17 @@ bool PrepareDraw(VkCommandBuffer cb) {
+   // Constant buffers move with every draw's dynamic offsets: resolved each draw, sent only when they differ.
+   for (int s = 0; s < 2; ++s) {
+     if (const Variant* v = p->stages[s]) {
+-      BindStageResources(cb, 0, s, s ? DkStage_Fragment : DkStage_Vertex, v);
++      auto stage = s ? DkStage_Fragment : DkStage_Vertex;
++      if (p->bindings[s].ready) {
++        unsigned ubos = 0;
++        bool texture = false;
++        p->bindings[s].bind(cb->cmd, stage, cb->sets[0], cb->device->defaultSamplerSlot,
++                            cb->boundUbo[s], cb->boundTex[s], ubos, texture, cb->setsDirty[0]);
++        if (ubos) Bump(g_uboBinds, ubos);
++        if (texture) Bump(g_textureBinds);
++      } else {
++        BindStageResources(cb, 0, s, stage, v);
++      }
+       if (v->meta->push) {
+         DkBufExtents& b = cb->boundUbo[s][kPushUboSlot];
+         if (b.addr != cb->device->pushGpu) {
+diff --git a/vkdk/src/vkdk_internal.h b/vkdk/src/vkdk_internal.h
+index f82ceb9..1bb5ffd 100644
+--- a/vkdk/src/vkdk_internal.h
++++ b/vkdk/src/vkdk_internal.h
+@@ -131,6 +131,7 @@ struct ShaderMeta {
+ };
+ 
+ struct ShaderSource {
++  bool nativeGrass = false;
+   DkStage stage;
+   std::string glsl;  // with the "// vkdk" line
+   ShaderMeta meta;
+@@ -420,7 +421,9 @@ struct VkFramebuffer_T {
+   uint32_t width = 0, height = 0, layers = 1;
+ };
+ 
++#include "draw_bindings.hpp"
+ struct VkPipeline_T {
++  openbonk::StageBindings bindings[2];
+   bool compute = false;
+   VkPipelineLayout_T layout;  // copy
+   // Graphics: vertex and fragment (others are refused). Compute: [0].
+diff --git a/vkdk/src/vkdk_pipeline.cpp b/vkdk/src/vkdk_pipeline.cpp
+index 9f9b114..4e51c47 100644
+--- a/vkdk/src/vkdk_pipeline.cpp
++++ b/vkdk/src/vkdk_pipeline.cpp
+@@ -636,8 +636,9 @@ const Variant* ShaderCache::Get(const std::shared_ptr<const ShaderSource>& sourc
+   if (!source) {
+     return nullptr;
+   }
+-  const std::string text = VariantText(*source, spec);
+-  const uint64_t key = Hash64(text.data(), text.size(), source->stage + (SafeSchedFlags() << 8));
++  #include "openbonk_grass.inc"
++  const std::string text = source->nativeGrass ? std::string() : VariantText(*source, spec);
++  const uint64_t key = source->nativeGrass ? Hash64(grass_dksh, grass_dksh_len) : Hash64(text.data(), text.size(), source->stage + (SafeSchedFlags() << 8));
+   {
+     std::lock_guard<std::mutex> lock(impl_->mutex);
+     auto it = impl_->variants.find(key);
+@@ -646,8 +647,11 @@ const Variant* ShaderCache::Get(const std::shared_ptr<const ShaderSource>& sourc
+     }
+   }
+   std::vector<uint8_t> dksh;
+-  bool fromFile;  // this install's cache file or the prebuilt one: nothing to append
+-  {
++  bool fromFile;
++  if (source->nativeGrass) {
++    dksh.assign(grass_dksh, grass_dksh + grass_dksh_len);
++    fromFile = true;
++  } else {
+     std::lock_guard<std::mutex> lock(impl_->mutex);
+     fromFile = impl_->ReadFromFile(key, dksh) || impl_->ReadFromPrebuilt(key, dksh);
+   }
+@@ -972,6 +976,8 @@ static VkResult MakeGraphics(VkDevice d, const VkGraphicsPipelineCreateInfo& inf
+ 
+   // Vertex input. deko3d's attribute i is the shader's input location i; a shader the converter renumbered says which
+   // Vulkan location each of its inputs is (meta vin).
++  for (int i = 0; i < 2; ++i)
++    if (p->stages[i]) p->bindings[i].prepare(p->layout, *p->stages[i]->meta);
+   const ShaderMeta& vsMeta = *p->stages[0]->meta;
+   if (const VkPipelineVertexInputStateCreateInfo* vi = info.pVertexInputState) {
+     uint32_t maxBinding = 0;
+diff --git a/vkdk/src/vkdk_spirv.cpp b/vkdk/src/vkdk_spirv.cpp
+index 095b8ce..e41b91c 100644
+--- a/vkdk/src/vkdk_spirv.cpp
++++ b/vkdk/src/vkdk_spirv.cpp
+@@ -64,6 +64,17 @@ static std::shared_ptr<const ShaderSource> ConvertSpirvOnThread(const uint32_t*
+ // The conversions' cost on the console: a line per 64 shaders (an emulator makes them while games run, and again on
+ // every boot from its own shader cache).
+ std::shared_ptr<const ShaderSource> ConvertSpirv(const uint32_t* code, size_t bytes, std::string& error) {
++  // The OpenBonk 0.1.45 grass vertex module uses a 64-byte matrix per blade.
++  // Match the exact input module so different layouts keep the general path.
++  if (Hash64(code, bytes) == 0x6ce5a4b5edb28403ull) {
++    auto src = std::make_shared<ShaderSource>();
++    src->stage = DkStage_Vertex;
++    src->name = "openbonk-grass";
++    src->nativeGrass = true;
++    if (!src->meta.Parse("ubo=0:1.1 ssbo=0:0.2", error)) return nullptr;
++    Log("OpenBonk grass: native DKSH");
++    return src;
++  }
+   static uint32_t count = 0;
+   static uint64_t totalNs = 0, maxNs = 0;
+   const uint64_t t0 = armTicksToNs(armGetSystemTick());
+@@ -280,24 +291,6 @@ std::shared_ptr<const ShaderSource> ConvertSpirvHere(const uint32_t* code, size_
+     char name[48];
+     snprintf(name, sizeof(name), "%s %016llx", tag, (unsigned long long)Hash64(code, bytes));
+     src->name = name;
+-    // sdmc:/switch/projectdream_nx/vkdk_dump: every converted shader as text in shaders/vkdk/glsl (debugging).
+-    static const bool dump = [] {
+-      std::FILE* f = std::fopen("sdmc:/switch/projectdream_nx/vkdk_dump", "r");
+-      if (f) {
+-        std::fclose(f);
+-        mkdir("sdmc:/switch/projectdream_nx/shaders/vkdk/glsl", 0777);
+-      }
+-      return f != nullptr;
+-    }();
+-    if (dump) {
+-      char path[128];
+-      snprintf(path, sizeof(path), "sdmc:/switch/projectdream_nx/shaders/vkdk/glsl/%s_%016llx.glsl", tag,
+-               (unsigned long long)Hash64(code, bytes));
+-      if (std::FILE* f = std::fopen(path, "w")) {
+-        std::fwrite(src->glsl.data(), 1, src->glsl.size(), f);
+-        std::fclose(f);
+-      }
+-    }
+     const size_t at = src->glsl.find("// vkdk ");
+     if (at != std::string::npos) {
+       if (!src->meta.Parse(src->glsl.c_str() + at + 8, error)) {
