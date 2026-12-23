@@ -24,6 +24,8 @@ public class FullMap : MonoBehaviour
 	private HashSet<int> revealedIndices = new HashSet<int>();
 	private Vector3 lastPos;
 #if OPENBONK_SWITCH
+	// The loader (switch/loader/lean.c) looks for this field and then leaves the
+	// map camera to this script.
 	private int switchMapFrame;
 #endif
 

@@ -59,11 +59,11 @@ Hot dock/undock is supported automatically. Handheld requests `460.8 MHz` GPU (`
 
 - `docked_1080 0|1` — `0` renders 720p when docked (default); `1` renders native 1080p when docked and switches back to 720p when undocked.
 - `particle_interval 2` — Half-rate particle updates with time compensation (`1` for full rate).
-- `native_crowd 1` — Native ARM64/NEON crowd separation and pursuit (`0` for Unity physics).
+- `native_crowd 1` — Native ARM64/NEON crowd separation and pursuit; close to Unity physics but not identical (`0` for Unity physics).
 - `fast_dispatch 1` / `lean_scripts 1` — Native fast paths for script dispatch, input sampling, and pooling.
-- `fog_cull 1` / `object_distance 0` — Clips distant geometry behind fog (`object_distance 140` optionally caps the Object layer).
-- `dynamic_res 1` — Scales resolution down to `dynamic_res_min` (`0.70`) when GPU-bound.
-- `vsync_wait 0` — Avoids rounding missed 60 Hz frames down to 30 FPS.
+- `fog_cull 0` / `object_distance 0` — Optional and off by default. `fog_cull 1` clips distant geometry behind fog and `object_distance 140` caps the Object layer; both are faster, but distant objects can pop in.
+
+The game's own Video settings also help: lowering bloom, ambient occlusion, motion blur, anti-aliasing and shadows there saves GPU time. Low performance mode turns the heavy effects down together, but also limits the game to 30 FPS and 480p.
 
 ## Credits
 

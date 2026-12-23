@@ -1,0 +1,327 @@
+--- a/source/apk.c
++++ b/source/apk.c
+@@ -105,9 +105,23 @@
+   snprintf(out, n, "%s/apk.stamp", path_internal());
+ }
+ 
++// The file name and size alone miss a rebuilt APK of the same size, so the
++// stamp also covers the zip directory's name, size and CRC of each library.
+ static void stamp_text(char *out, size_t n) {
++  uint64_t hash = 0xcbf29ce484222325ull; // FNV-1a
++  for (int i = 0; i < apkfile_count(); i++) {
++    const ApkEntry *e = apkfile_entry_dir(i);
++    if (!e || !is_wanted_lib(e->name))
++      continue;
++    for (const char *p = e->name; *p; p++)
++      hash = (hash ^ (uint8_t)*p) * 0x100000001b3ull;
++    const uint64_t parts[] = { e->usize, e->crc };
++    for (size_t j = 0; j < sizeof parts; j++)
++      hash = (hash ^ ((const uint8_t *)parts)[j]) * 0x100000001b3ull;
++  }
+   const char *slash = strrchr(apkfile_path(), '/');
+-  snprintf(out, n, "%s %llu v2", slash ? slash + 1 : apkfile_path(), (unsigned long long)apkfile_size());
++  snprintf(out, n, "%s %llu %016llx v3", slash ? slash + 1 : apkfile_path(),
++           (unsigned long long)apkfile_size(), (unsigned long long)hash);
+ }
+ 
+ // the libraries are in place, and from this file
+--- a/source/config.c
++++ b/source/config.c
+@@ -10,7 +10,6 @@
+ #include <stdio.h>
+ #include <string.h>
+ #include <ctype.h>
+-#include <math.h>
+ #include <switch.h>
+ 
+ #include "config.h"
+@@ -26,11 +25,7 @@
+   CONFIG_VAR_INT(main_core); \
+   CONFIG_VAR_INT(job_workers); \
+   CONFIG_VAR_INT(fourth_core); \
+-  CONFIG_VAR_INT(fast_atomics); \
+   CONFIG_VAR_INT(docked_1080); \
+-  CONFIG_VAR_INT(auto_30); \
+-  CONFIG_VAR_INT(audio_update_hz); \
+-  CONFIG_VAR_INT(srp_batcher); \
+   CONFIG_VAR_INT(skip_depth_texture); \
+   CONFIG_VAR_INT(object_distance); \
+   CONFIG_VAR_INT(native_crowd); \
+@@ -42,17 +37,6 @@
+   CONFIG_VAR_INT(large_pages); \
+   CONFIG_VAR_INT(zcull); \
+   CONFIG_VAR_INT(fog_cull); \
+-  CONFIG_VAR_FLOAT(lod_bias); \
+-  CONFIG_VAR_FLOAT(shadow_distance); \
+-  CONFIG_VAR_INT(shadows); \
+-  CONFIG_VAR_FLOAT(max_delta); \
+-  CONFIG_VAR_FLOAT(fixed_step); \
+-  CONFIG_VAR_INT(dynamic_res); \
+-  CONFIG_VAR_FLOAT(dynamic_res_min); \
+-  CONFIG_VAR_INT(vsync_wait); \
+-  CONFIG_VAR_INT(fps_unlock); \
+-  CONFIG_VAR_INT(pd_patches); \
+-  CONFIG_VAR_INT(rumble); \
+   CONFIG_VAR_INT(video_threads); \
+   CONFIG_VAR_INT(video_fast); \
+   CONFIG_VAR_INT(shader_log); \
+@@ -65,13 +49,11 @@
+   CONFIG_VAR_INT(sample_main); \
+   CONFIG_VAR_INT(gc_off); \
+   CONFIG_VAR_INT(fmod_off); \
+-  CONFIG_VAR_INT(pd_hwcap); \
+   CONFIG_VAR_STR(language); \
+   CONFIG_VAR_STR(country); \
+   CONFIG_VAR_STR(capture_at); \
+   CONFIG_VAR_STR(dump_threads_at); \
+   CONFIG_VAR_STR(test_script); \
+-  CONFIG_VAR_STR(brk_unity); \
+   CONFIG_VAR_STR(boot_extra);
+ 
+ Config config;
+@@ -135,10 +117,9 @@
+   c->main_core = 2;
+   c->job_workers = 0;
+   c->fourth_core = 1;
+-  c->srp_batcher = 1;
+   c->skip_depth_texture = 0;
+   c->object_distance = 0;
+-  c->native_crowd = 0;
++  c->native_crowd = 1;
+   c->particle_interval = 2;
+   c->lean_scripts = 1;
+   c->fast_dispatch = 1;
+@@ -147,17 +128,6 @@
+   c->large_pages = 1;
+   c->zcull = 1;
+   c->fog_cull = 0;
+-  c->lod_bias = 0.6f;
+-  c->shadows = 1;
+-  c->shadow_distance = 25.0f; // (the game's 50 m: half as far, the shadows near the player kept)
+-  c->max_delta = 0.1f;
+-  c->dynamic_res = 1;
+-  c->dynamic_res_min = 0.70f;
+-  c->auto_30 = 1;
+-  c->pd_patches = 1;
+-  c->fast_atomics = 1;
+-  c->audio_update_hz = 40;
+-  c->rumble = 100;
+   c->video_fast = 0;
+   c->log_diag = 1;
+   c->profile = 0;
+@@ -192,44 +162,7 @@
+ 
+   fclose(f);
+ 
+-  // version 2 (hardware round 3, frames at 25-40 ms): the profiler on, to see where the main thread's time goes
+-  if (config.config_version < 2)
+-    config.profile = 1;
+-  // version 3 (round 4, the main thread the limit with the other cores half idle): native graphics jobs (the
+-  // render loop's work on the job workers) and a core of its own for the main thread
+-  if (config.config_version < 3) {
+-    config.gfx_jobs = 2;
+-    config.main_core = 1;
+-  }
+-  // version 4 (round 5: 800 single draws a frame in a level's colour pass, the SRP Batcher off by Project Dream's
+-  // loader): the SRP Batcher as the game asks
+-  if (config.config_version < 4) {
+-    config.srp_batcher = 1;
+-    config.lod_bias = 0.6f; // (the first level: 14% fewer draws at 0.5, the picture all but the same)
+-  }
+-  // version 6: fps_unlock off again (version 5 turned it on): the game's 30 fps cap is its own setting, the player's
+-  // choice -- holding 60 over it only took that choice away
+-  if (config.config_version < 6)
+-    config.fps_unlock = 0;
+-  // version 7 (round 8: physics at 1/60 s with up to 0.333 s of catch-up a frame): catch-up held at 0.1 s; shadows
+-  // a knob (the URP asset's distance; the old shadow_distance set QualitySettings', which URP does not read)
+-  if (config.config_version < 7) {
+-    config.max_delta = 0.1f;
+-    config.shadows = 1;
+-    if (config.shadow_distance <= 0)
+-      config.shadow_distance = 25.0f;
+-  }
+-  // version 8 (round 10: world 2 GPU-bound at 460 MHz even at 50% render scale): dynamic resolution on
+-  if (config.config_version < 8) {
+-    config.dynamic_res = 1;
+-    config.dynamic_res_min = 0.5f;
+-  }
+-  // version 9 (the player: 50% too soft): dynamic resolution down to 75% at most, unless set to something else
+-  if (config.config_version < 9 && fabsf(config.dynamic_res_min - 0.5f) < 0.001f)
+-    config.dynamic_res_min = 0.75f;
+-  // version 10 (round 12, the main thread still the limit; another Switch port of the game, Thorhax's
+-  // SonicDreamTeam-NX, measured these faster there): graphics jobs in the older mode instead of native, one job
+-  // worker per core with the main thread's core shared while it waits, and the fourth core when it is allowed
++  // Options this loader no longer has are dropped when the file is written back.
+   if (config.config_version < 10) {
+     if (config.gfx_jobs == 2)
+       config.gfx_jobs = 1;
+@@ -238,23 +171,14 @@
+     config.job_workers = 0;
+     config.fourth_core = 1;
+   }
+-  // version 11 (round 15: 0.70 needed at 460 MHz for 60, dynamic resolution stopped at 0.75; frames at 36-43 fps at
+-  // stock clocks shown unevenly): dynamic resolution down to 0.65, the even 30 on
+-  if (config.config_version < 11) {
+-    if (fabsf(config.dynamic_res_min - 0.75f) < 0.001f)
+-      config.dynamic_res_min = 0.65f;
+-    config.auto_30 = 1;
+-  }
+-  // version 14 (1.0.1): docked at 1280x720 unless docked_1080
+-  if (config.config_version < 14)
+-    config.docked_1080 = 0;
+-  // version 13 (the first release): the sampling profiler off (it pauses the main thread 500 times a second for 3 s
+-  // of every 30); profile 1 turns it on again
+   if (config.config_version < 13)
+     config.profile = 0;
+-  // version 12 (round 17: "the drop looks grainy"): dynamic resolution down to 0.70 at most
+-  if (config.config_version < 12 && fabsf(config.dynamic_res_min - 0.65f) < 0.001f)
+-    config.dynamic_res_min = 0.70f;
++  if (config.config_version < 14)
++    config.docked_1080 = 0;
++  // version 15: native crowd on. Version 14 files hold the old default (0),
++  // which cannot be told apart from a choice; set it to 0 again to opt out.
++  if (config.config_version < 15)
++    config.native_crowd = 1;
+   config.config_version = CONFIG_VERSION;
+   return 0;
+ }
+@@ -303,23 +227,22 @@
+     "# Forwarder, CPU Cores 4).\n"
+     "fourth_core %d\n"
+     "\n"
+-    "# 1: Unity's SRP Batcher on, as the game asks (Project Dream's loader\n"
+-    "# turns it off): the many small objects of a level drawn far cheaper.\n"
+-    "srp_batcher %d\n"
+-    "\n"
+     "# Skip the camera depth texture (affects water, lava and force fields).\n"
+     "skip_depth_texture %d\n"
+     "\n"
+     "# Object layer range in world units (0 = original, try 140). Includes shrines.\n"
+     "object_distance %d\n"
+     "\n"
+-    "# Cull distant geometry behind dense fog during gameplay (0 = original distance).\n"
++    "# 1: cull distant geometry behind dense fog during gameplay. A compromise:\n"
++    "# distant objects that ignore fog visibly pop. 0 = original distance.\n"
+     "fog_cull %d\n"
+     "\n"
+-    "# Experimental native crowd contacts and pursuit. 0 keeps Unity physics.\n"
++    "# Native crowd contacts and pursuit: less CPU time with many enemies.\n"
++    "# Not an exact copy of Unity physics; 0 keeps Unity's.\n"
+     "native_crowd %d\n"
+     "\n"
+-    "# Update particle effects every frame (1) or every second frame (2).\n"
++    "# Update particle effects every frame (1) or every second frame (2, a\n"
++    "# compromise: less CPU time, less smooth effects).\n"
+     "particle_interval %d\n"
+     "\n"
+     "# Native input sampling and camera fade checks. 0 keeps the game's scripts.\n"
+@@ -340,70 +263,11 @@
+     "# Let the GPU skip pixels hidden behind what is already drawn (1).\n"
+     "zcull %d\n"
+     "\n"
+-    "# Unity's LOD bias held at this (0 = the game's). A lower one draws far\n"
+-    "# objects simpler or not at all: less work for the CPU and the GPU\n"
+-    "# (1.0 is Unity's usual; try 0.4-0.7).\n"
+-    "lod_bias %.2f\n"
+-    "\n"
+-    "# Real-time shadows. shadows 0: none at all (a whole culling and drawing\n"
+-    "# pass less each frame). shadow_distance: how far they reach, in metres\n"
+-    "# (the game's: 50; 0 = the game's; shorter = fewer objects drawn into\n"
+-    "# the shadows each frame).\n"
+-    "shadows %d\n"
+-    "shadow_distance %.1f\n"
+-    "\n"
+-    "# Dynamic resolution: while the GPU's own time per frame is over the\n"
+-    "# frame's, the picture is drawn smaller (down to dynamic_res_min: 0.70\n"
+-    "# = 70%%), and back up to the Resolution Scale setting when it has room.\n"
+-    "# On or off: the game's Graphics Quality menu (Dynamic Resolution, in\n"
+-    "# VSync's place); this line only when it has none.\n"
+-    "dynamic_res %d\n"
+-    "dynamic_res_min %.2f\n"
+-    "\n"
+-    "# The game's Graphics menu has it now: Frame Rate 30 / 60 / Auto (Auto:\n"
+-    "# 60, and an even 30 while 60 is out of reach). This line only counts\n"
+-    "# when the menu does not: 1 = as Auto, 0 = off.\n"
+-    "auto_30 %d\n"
+-    "\n"
+-    "# The most game time one frame may cover, in seconds (0 = the game's\n"
+-    "# 0.333): after a hitch the physics catches up at most this much at\n"
+-    "# once, so one slow frame does not make the next one slow too.\n"
+-    "max_delta %.3f\n"
+-    "\n"
+-    "# The physics step in seconds, in place of the game's 1/60 (0 = the\n"
+-    "# game's). 0.02 = 50 Hz: physics and the game's fixed-step code run a\n"
+-    "# sixth less often (a little more speed); movement can feel different.\n"
+-    "fixed_step %.3f\n"
+-    "\n"
+-    "# 0: when a frame takes longer than 1/60 s, Unity does not wait for the\n"
+-    "# next screen refresh on top (no rounding down to 30 fps); 1: it does.\n"
+-    "vsync_wait %d\n"
+-    "\n"
+-    "# 1: the game's frame rate held at 60 even when it asks for 30 (its own\n"
+-    "# 30 fps setting no longer works then); 0: the game's choice.\n"
+-    "fps_unlock %d\n"
+-    "\n"
+-    "# HD rumble for the game's haptics: strength in percent, 0 = off.\n"
+-    "rumble %d\n"
+-    "\n"
+     "# Videos (the intro movie, menu clips): decoding threads (0 = auto),\n"
+     "# 1 = FFmpeg's faster H.264 (skips deblocking where it shows least).\n"
+     "video_threads %d\n"
+     "video_fast %d\n"
+     "\n"
+-    "# Project Dream's game patches (its menus, graphics options, touch UI).\n"
+-    "# debug: 0 = off.\n"
+-    "pd_patches %d\n"
+-    "\n"
+-    "# 1: the garbage collector's write barrier skips its atomic operation\n"
+-    "# when there is nothing to change (2-3%% of the main thread's time);\n"
+-    "# 0: Project Dream's loader's code as it is.\n"
+-    "fast_atomics %d\n"
+-    "\n"
+-    "# The audio engine's update (sound positions, voices) this many times a\n"
+-    "# second at most: 40 = every other frame at 60 fps; 0 = every frame.\n"
+-    "audio_update_hz %d\n"
+-    "\n"
+     "# The game's language as a Java locale (default: the console's).\n"
+     "language %s\n"
+     "country %s\n"
+@@ -420,19 +284,22 @@
+     "profile %d\n"
+     "\n"
+     "# debug: seconds at which to log every thread's place (\"30 60\"), an\n"
+-    "# input script, libunity.so offsets to trap at\n"
++    "# input script, more boot.config lines\n"
+     "dump_threads_at %s\n"
+     "test_script %s\n"
+-    "brk_unity %s\n"
+     "boot_extra %s\n"
+     "sample_main %d\n"
+     "capture_at %s\n"
+     "gc_off %d\n"
+-    "pd_hwcap %d\n"
+     "fmod_off %d\n",
+-    config.config_version, config.screen_width, config.screen_height, config.docked_1080, config.vsync, config.gfx_mt, config.gfx_jobs, config.main_core, config.job_workers, config.fourth_core, config.srp_batcher, config.skip_depth_texture, config.object_distance, config.fog_cull, config.native_crowd, config.particle_interval, config.lean_scripts, config.fast_dispatch, config.worker_spin_us, config.gc_headroom_mb, config.large_pages, config.zcull, (double)config.lod_bias, config.shadows, (double)config.shadow_distance, config.dynamic_res, (double)config.dynamic_res_min, config.auto_30, (double)config.max_delta, (double)config.fixed_step, config.vsync_wait, config.fps_unlock, config.rumble, config.video_threads, config.video_fast, config.pd_patches, config.fast_atomics, config.audio_update_hz,
++    config.config_version, config.screen_width, config.screen_height, config.docked_1080, config.vsync,
++    config.gfx_mt, config.gfx_jobs, config.main_core, config.job_workers, config.fourth_core,
++    config.skip_depth_texture, config.object_distance, config.fog_cull, config.native_crowd,
++    config.particle_interval, config.lean_scripts, config.fast_dispatch, config.worker_spin_us,
++    config.gc_headroom_mb, config.large_pages, config.zcull, config.video_threads, config.video_fast,
+     config.language, config.country, config.shader_log, config.log_all, config.log_jni, config.log_fs,
+-    config.log_net, config.log_diag, config.profile, config.dump_threads_at, config.test_script, config.brk_unity, config.boot_extra, config.sample_main, config.capture_at, config.gc_off, config.pd_hwcap, config.fmod_off);
++    config.log_net, config.log_diag, config.profile, config.dump_threads_at, config.test_script,
++    config.boot_extra, config.sample_main, config.capture_at, config.gc_off, config.fmod_off);
+   fclose(f);
+   return 0;
+ }
+--- a/source/config.h
++++ b/source/config.h
+@@ -19,7 +19,7 @@
+ extern int screen_width;
+ extern int screen_height;
+ 
+-#define CONFIG_VERSION 14 // config.c: what an older file's settings become
++#define CONFIG_VERSION 15 // config.c: what an older file's settings become
+ 
+ typedef struct {
+   int config_version;   // the file's format (CONFIG_VERSION)

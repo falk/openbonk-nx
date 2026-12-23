@@ -46,6 +46,10 @@ elif [[ ${1:-timing} == crowd || ${1:-timing} == compare || ${1:-timing} == wall
 else
     cp "$here/swarm.c" source/
 fi
+case ${1:-timing} in
+    # The baselines keep Unity's own crowd physics.
+    timing|equipped) sed -i '/^  config.gfx_mt = 1;/a\  config.native_crowd = 0;' source/main.c ;;
+esac
 sed -i 's/^  vkdkSetZcull(config.zcull == 1);$/&\n  vkdkTimePasses(1);/; s/^  if (__nxlink_host.s_addr) puts(report);$/&\n  if (__nxlink_host.s_addr) vkdkReportPasses(print_pass);/; s/^static void setup_vulkan(void) {$/&/' source/main.c
 sed -i '0,/^static int compare_ns(/s//static void print_pass(const char *text) { printf("[gpu] %s\\n", text); }\n&/' source/main.c
 make clean MODE=Profile

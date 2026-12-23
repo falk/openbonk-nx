@@ -14,7 +14,7 @@ public class StatEntry : MonoBehaviour
 
 	private EStat stat;
 #if OPENBONK_SWITCH
-	private bool statNameSet;
+	private UnityEngine.Localization.Locale nameLocale;
 	private string lastValueText;
 #endif
 
@@ -31,10 +31,11 @@ public class StatEntry : MonoBehaviour
 	public void Set(EStat stat)
 	{
 #if OPENBONK_SWITCH
-		if (!statNameSet || this.stat != stat)
+		var locale = UnityEngine.Localization.Settings.LocalizationSettings.SelectedLocale;
+		if (locale == null || this.stat != stat || nameLocale != locale)
 		{
 			this.stat = stat;
-			statNameSet = true;
+			nameLocale = locale;
 			t_stat.text = EnumUtility.EnumToReadable(stat);
 		}
 		bool preciseExternalPassive = MyPlayer.Instance != null && MyPlayer.Instance.inventory != null && MyPlayer.Instance.inventory.passiveAbility is OpenBonkLevelPassive;

@@ -1,5 +1,6 @@
 # Local and generated data must not enter source control.
 /build/
+/dist/
 /.venv/
 [Ll]ibrary/
 [Tt]emp/

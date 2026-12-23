@@ -327,7 +327,8 @@ static bool install(void) {
     (void *)(pc - g_il2cpp->base < g_il2cpp->text_size && !(pc & 3) ? pc : 0);                               \
   })
   set_enabled = resolve("UnityEngine.Behaviour::set_enabled_Injected");
-  if (map && set_enabled) {
+  // The Switch build of the game manages this camera itself (FullMap.cs).
+  if (map && set_enabled && !field(map, "switchMapFrame")) {
     void *camera = field(map, "mapCamera"), *open = field(map, "mapsOpen");
     void *update = CODE(map, "Update", 0), *toggle = CODE(map, "OnMapToggle", 1);
     if (camera && open && update && toggle) {

@@ -8,7 +8,6 @@ and invokes Unity 2023.2.22f1 in batch mode with OPENBONK_SWITCH enabled.
 import argparse
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 
@@ -57,7 +56,7 @@ def main() -> int:
 
     if not args.reuse_workspace:
         if args.workspace.exists():
-            shutil.rmtree(args.workspace)
+            parser.error(f"{args.workspace} already exists; pass --reuse-workspace, choose another path or remove it yourself")
         subprocess.run(
             [sys.executable, str(ASSEMBLER), "--base-project", str(args.base_project), "--output", str(args.workspace)],
             check=True,

@@ -34,6 +34,7 @@ patch --batch -p1 < "$root/switch/loader/defaults.patch"
 patch --batch -p1 < "$root/switch/loader/sampler.patch"
 patch --batch -p1 < "$root/switch/loader/anim.patch"
 patch --batch -p1 < "$root/switch/loader/shim_fast.patch"
+patch --batch -p1 < "$root/switch/loader/config.patch"
 cp "$root/switch/loader/"{crowd.c,crowd_solver.c,crowd_solver.h,pursuit.h,pursuit_bridge.h,wall_bridge.h,wall_cache.h} source/
 # tools/build_vkdk.sh uses Ninja directly. Limit parallelism for smaller hosts.
 sed 's/^ninja -C/ninja -j4 -C/' tools/build_vkdk.sh >tools/build_local.sh
