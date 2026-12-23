@@ -42,6 +42,8 @@ public class PlayerSfxs : MonoBehaviour
 	private float avgSpeed;
 
 	private bool wasPlayingGrind;
+	private bool slideSilent;
+	private float lastWind = -1f;
 
 	private void Start()
 	{
@@ -101,16 +103,20 @@ public class PlayerSfxs : MonoBehaviour
 		}
 		EMovementState state = player.playerMovement.GetMovementState();
 		bool sliding = (state & EMovementState.Sliding) != 0 && (state & EMovementState.Airborne) == 0;
-		slideLoop.volume = Mathf.Lerp(slideLoop.volume, sliding ? 0.35f : 0f, Time.deltaTime * 12f);
+		if (!sliding && slideSilent) return;
+		slideSilent = false;
+		float volume = Mathf.Lerp(slideLoop.volume, sliding ? 0.35f : 0f, Time.deltaTime * 12f);
+		slideLoop.volume = volume;
 		if (sliding && !slideLoop.isPlaying)
 		{
 			if (slideStart != null) slideStart.Play();
 			slideLoop.Play();
 		}
-		else if (!sliding && slideLoop.volume <= 0.05f)
+		else if (!sliding && volume <= 0.05f)
 		{
 			slideLoop.volume = 0f;
 			slideLoop.Stop();
+			slideSilent = true;
 		}
 	}
 
@@ -121,6 +127,8 @@ public class PlayerSfxs : MonoBehaviour
 		float speed = Mathf.Clamp(player.playerMovement.GetVelocity().magnitude - minSpeed, 0f, maxSpeed);
 		avgSpeed = Mathf.Lerp(avgSpeed, speed, Time.deltaTime * 4f);
 		float ratio = avgSpeed / maxSpeed;
+		if (Mathf.Abs(ratio - lastWind) < 1e-3f) return;
+		lastWind = ratio;
 		windAudio.volume = maxVolume * ratio;
 		windAudio.pitch = 1f + maxPitch * ratio;
 	}

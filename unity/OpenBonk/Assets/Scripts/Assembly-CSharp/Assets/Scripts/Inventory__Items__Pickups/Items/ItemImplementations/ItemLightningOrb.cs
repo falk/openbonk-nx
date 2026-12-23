@@ -1,3 +1,4 @@
+using Assets.Scripts.Actors.Enemies;
 using System.Collections.Generic;
 using Assets.Scripts.Actors;
 using Assets.Scripts.Inventory__Items__Pickups.Stats;
@@ -14,6 +15,8 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Items.ItemImplementations
 {
 	public class ItemLightningOrb : ItemBase
 	{
+		private static readonly EnemyHits qh = new EnemyHits();
+
 		public float procChancePerAmount;
 
 		private float procChance;
@@ -38,8 +41,6 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Items.ItemImplementations
 
 		private int numEnemies;
 
-		private Collider[] enemies;
-
 		public ItemLightningOrb(ItemInventory itemInventoryRef)
 			: base(itemInventoryRef)
 		{
@@ -51,7 +52,6 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Items.ItemImplementations
 			damageSource = EItem.LightningOrb.ToString();
 			yepDc = new DamageContainer(0f, damageSource);
 			availableIndexes = new List<int>();
-			enemies = new Collider[EnemyManager.maxNumEnemiesPooled + 1];
 		}
 
 		protected override void OnInitOrAmountChanged()
@@ -73,13 +73,14 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Items.ItemImplementations
 			if (!ItemUtility.TryProc(dc.procCoefficient, procChance)) return;
 			if (numEnemies == -1)
 			{
-				numEnemies = EnemyTargeting.GetEnemiesInRadiusSafe(this, MyPlayer.Instance.transform.position, baseRadius, out enemies);
+				numEnemies = EnemyTargeting.Query(qh, MyPlayer.Instance.tf.position, baseRadius);
 				availableIndexes.Clear();
 				for (int i = 0; i < numEnemies; i++) availableIndexes.Add(i);
 			}
 			if (numEnemies == 0 || availableIndexes.Count == 0) return;
 			int selected = UnityEngine.Random.Range(0, availableIndexes.Count);
-			if (!EnemyManager.Instance.GetEnemy(enemies[availableIndexes[selected]], out var target)) return;
+			Enemy target = qh.en[availableIndexes[selected]];
+			if (target.IsDeadOrDyingNextFrame()) return;
 			yepDc.Reuse(0f, damageSource);
 			yepDc.damage = damageRatio * dc.damage;
 			yepDc.element = EElement.Lightning;

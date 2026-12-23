@@ -11,18 +11,18 @@ public class ProjectileBloodMagic : ProjectileBase
 
 	protected override bool TryInit(int projectileIndex)
 	{
-		target = EnemyTargeting.GetEnemy(transform.position, WeaponUtility.GetWeaponRange(weaponBase), projectileIndex, weaponBase.weaponData.useVision, null);
+		target = EnemyTargeting.GetEnemy(tf.position, WeaponUtility.GetWeaponRange(weaponBase), projectileIndex, weaponBase.weaponData.useVision, null);
 		if (target == null || MyPlayer.Instance == null || EnemyManager.Instance == null) return false;
 		Vector3 offset = Random.insideUnitSphere;
 		offset.y = 0f;
-		transform.position = target.GetFeetPosition() + offset * (target.meshRadius * 0.4f);
-		int count = EnemyTargeting.GetEnemiesInRadiusSafe(this, transform.position, projectileRadius, out Collider[] colliders);
+		tf.position = target.GetFeetPosition() + offset * (target.meshRadius * 0.4f);
+		int count = EnemyTargeting.Query(qh, tf.position, projectileRadius);
 		for (int i = 0; i < count; i++)
 		{
-			if (!EnemyManager.Instance.GetEnemy(colliders[i], out Enemy enemy) || enemy.IsDead()) continue;
-			Vector3 hitDirection = enemy.GetCenterPosition() - MyPlayer.Instance.transform.position;
+			Enemy enemy = qh.en[i]; if (enemy.IsDeadOrDyingNextFrame()) continue;
+			Vector3 hitDirection = enemy.GetCenterPosition() - MyPlayer.Instance.tf.position;
 			enemy.DamageFromPlayerWeapon(WeaponUtility.GetDamageContainer(weaponBase, this, enemy, hitDirection));
-			weaponAttack.ProjectileHit(enemy.collider.ClosestPoint(MyPlayer.Instance.transform.position), GetMovementDirection(), true, true);
+			weaponAttack.HitFx(enemy, MyPlayer.Instance.tf.position, GetMovementDirection(), true);
 		}
 		return true;
 	}
@@ -42,7 +42,7 @@ public class ProjectileBloodMagic : ProjectileBase
 
 	protected override void MyUpdate()
 	{
-		if (target != null && !target.IsDead()) transform.position = target.GetFeetPosition();
+		if (target != null && !target.IsDead()) tf.position = target.GetFeetPosition();
 	}
 
 	protected override void FindMovementDirection()

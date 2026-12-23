@@ -1,3 +1,4 @@
+using Assets.Scripts.Actors.Enemies;
 using System.Collections.Generic;
 using Assets.Scripts.Actors;
 using Assets.Scripts.Inventory.Stats;
@@ -12,6 +13,8 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Items.ItemImplementations
 {
 	public class ItemSpicyMeatball : ItemBase
 	{
+		private static readonly EnemyHits qh = new EnemyHits();
+
 		private float baseRadius = 3f;
 
 		private float radiusPerAmount = 1f;
@@ -42,10 +45,10 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Items.ItemImplementations
 			if (numProcsThisTick >= maxProcsPerTick || !ItemUtility.TryProc(procChance, dc.procCoefficient)) return;
 			numProcsThisTick++;
 			Vector3 center = dc.enemy.GetCenterPosition();
-			int count = EnemyTargeting.GetEnemiesInRadiusSafe(this, center, radius, out Collider[] targets);
+			int count = EnemyTargeting.Query(qh, center, radius);
 			for (int i = 0; i < count; i++)
 			{
-				if (!EnemyManager.Instance.GetEnemy(targets[i], out var enemy)) continue;
+				Enemy enemy = qh.en[i]; if (enemy.IsDeadOrDyingNextFrame()) continue;
 				reuseDc.Reuse(0f, damageSource);
 				reuseDc.damage = damageSpreadMultiplier * dc.damage;
 				reuseDc.enemy = enemy;

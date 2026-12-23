@@ -24,6 +24,8 @@ public class HealthUI : MonoBehaviour
 
 	public bool followPlayer;
 
+	private PlayerHealth changed;
+
 	private void Awake()
 	{
 		defaultPosition = transform.localPosition;
@@ -51,6 +53,7 @@ public class HealthUI : MonoBehaviour
 
 	private void OnPlayerInventoryInit(PlayerInventory inventory)
 	{
+		changed = null;
 		UpdateBars(inventory.playerHealth);
 	}
 
@@ -75,6 +78,14 @@ public class HealthUI : MonoBehaviour
 		Vector3 direction = cameraTransform.position - player.transform.position;
 		direction.y = 0f;
 		transform.localPosition = defaultPosition + direction.normalized * (2f * (1f + (180f - angle) / -90f));
+	}
+
+	// Damage and healing can arrive many times a frame; the bars are drawn once.
+	private void LateUpdate()
+	{
+		if (changed == null) return;
+		UpdateBars(changed);
+		changed = null;
 	}
 
 	private void UpdateBars(PlayerHealth ph)
@@ -105,22 +116,22 @@ public class HealthUI : MonoBehaviour
 
 	private void OnHeal(PlayerHealth ph, float amount, bool isShield)
 	{
-		UpdateBars(ph);
+		changed = ph;
 	}
 
 	private void OnDamageTaken(PlayerHealth ph, DamageContainer dc, bool shieldDamage)
 	{
-		UpdateBars(ph);
+		changed = ph;
 	}
 
 	private void OnMaxValuesChanged(PlayerHealth ph)
 	{
-		UpdateBars(ph);
+		changed = ph;
 	}
 
 	private void OnOverhealChanged(PlayerHealth ph)
 	{
-		UpdateBars(ph);
+		changed = ph;
 	}
 
 	private void OnSettingUpdated(string settingName, object oldValue, object newValue)

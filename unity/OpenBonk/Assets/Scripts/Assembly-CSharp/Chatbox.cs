@@ -52,9 +52,6 @@ public class Chatbox : MonoBehaviour
 	{
 	}
 
-	private void Update()
-	{
-	}
 
 	private void CheckFade()
 	{

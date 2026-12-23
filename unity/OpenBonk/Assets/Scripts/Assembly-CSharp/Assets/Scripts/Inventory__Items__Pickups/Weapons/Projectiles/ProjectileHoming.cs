@@ -16,7 +16,7 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Weapons.Projectiles
 
 		protected override void FindMovementDirection()
 		{
-			Enemy target = EnemyTargeting.GetEnemy(transform.position, WeaponUtility.GetWeaponRange(weaponBase), bounces > 0 ? 1 : 0, weaponBase.weaponData.useVision, null);
+			Enemy target = EnemyTargeting.GetEnemy(tf.position, WeaponUtility.GetWeaponRange(weaponBase), bounces > 0 ? 1 : 0, weaponBase.weaponData.useVision, null);
 			if (target != null)
 			{
 				enemyTarget = target;
@@ -36,7 +36,7 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Weapons.Projectiles
 
 		protected override Vector3 GetMovementDirection()
 		{
-			return (enemyTarget.GetCenterPosition() - transform.position).normalized;
+			return (enemyTarget.GetCenterPosition() - tf.position).normalized;
 		}
 
 		protected override void MyFixedUpdate()

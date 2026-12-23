@@ -9,6 +9,8 @@ using Utility;
 
 public class RotatingProjectiles : MonoBehaviour
 {
+	private static readonly EnemyHits qh = new EnemyHits();
+
 	public GameObject prefab;
 
 	public float baseProjectileRadius = 1f;
@@ -35,7 +37,7 @@ public class RotatingProjectiles : MonoBehaviour
 
 	private List<RaycastUtility.ConeSphere> debugSpheres = new List<RaycastUtility.ConeSphere>();
 
-	private Dictionary<int, Dictionary<Collider, float>> projectileEnemiesCooldowns = new Dictionary<int, Dictionary<Collider, float>>();
+	private Dictionary<int, Dictionary<Enemy, float>> projectileEnemiesCooldowns = new Dictionary<int, Dictionary<Enemy, float>>();
 
 	private float enemyHitCooldown = .4f;
 
@@ -108,28 +110,26 @@ public class RotatingProjectiles : MonoBehaviour
 	private void StepHitboxes()
 	{
 		if (!CanHitbox()) return;
-		debugSpheres.Clear();
 		for (int i = 0; i < prefabs.Count; i++)
 		{
 			if (!prefabs[i].gameObject.activeInHierarchy) continue;
 			Vector3 position = prefabs[i].transform.position;
-			int count = EnemyTargeting.GetEnemiesInRadiusSafe(this, position, projectileRadius, out Collider[] hits);
-			for (int j = 0; j < count; j++) HitEnemy(i, hits[j]);
-			rockPositions[i] = prefabs[i].transform.position;
+			int count = EnemyTargeting.Query(qh, position, projectileRadius);
+			for (int j = 0; j < count; j++) HitEnemy(i, qh.en[j]);
+			rockPositions[i] = position;
 		}
 	}
 
-	private bool HitEnemy(int projectileIndex, Collider collider)
+	private bool HitEnemy(int projectileIndex, Enemy enemy)
 	{
-		if (collider == null) return false;
+		if (enemy.IsDeadOrDyingNextFrame()) return false;
 		if (!projectileEnemiesCooldowns.TryGetValue(projectileIndex, out var hits))
-			projectileEnemiesCooldowns[projectileIndex] = hits = new Dictionary<Collider, float>();
-		if (hits.TryGetValue(collider, out float lastHit) && enemyHitCooldown > MyTime.time - lastHit) return false;
-		if (!EnemyManager.Instance.GetEnemy(collider, out Enemy enemy) || enemy.IsDead()) return false;
-		Vector3 direction = (enemy.GetCenterPosition() - MyPlayer.Instance.transform.position).normalized;
+			projectileEnemiesCooldowns[projectileIndex] = hits = new Dictionary<Enemy, float>(RefEq<Enemy>.I);
+		if (hits.TryGetValue(enemy, out float lastHit) && enemyHitCooldown > MyTime.time - lastHit) return false;
+		Vector3 direction = (enemy.GetCenterPosition() - MyPlayer.Instance.tf.position).normalized;
 		enemy.DamageFromPlayerWeapon(WeaponUtility.GetDamageContainer(weaponBase, null, enemy, direction));
-		EffectManager.Instance.EnemyHitEffect(collider.ClosestPoint(transform.position), direction, enemy, weaponBase.weaponData.eWeapon, null, true);
-		hits[collider] = MyTime.time;
+		if (EffectManager.Instance.HitBudget()) EffectManager.Instance.HitFx(enemy, transform.position, direction, weaponBase.weaponData.eWeapon, true);
+		hits[enemy] = MyTime.time;
 		return true;
 	}
 

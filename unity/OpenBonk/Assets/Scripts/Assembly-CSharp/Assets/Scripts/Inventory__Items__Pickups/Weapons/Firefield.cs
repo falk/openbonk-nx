@@ -1,3 +1,4 @@
+using Assets.Scripts.Actors.Enemies;
 using System.Collections.Generic;
 using Assets.Scripts.Actors;
 using Assets.Scripts.Game.Combat;
@@ -10,6 +11,8 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Weapons
 {
 	public class Firefield : MonoBehaviour
 	{
+		private static readonly EnemyHits qh = new EnemyHits();
+
 		private float collisionCooldown = 0.4f;
 
 		private float spawnTime;
@@ -30,7 +33,7 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Weapons
 
 		private float nextCheckDamageTime;
 
-		private static Dictionary<Collider, int> numTimesEnemiesHitThisTick = new Dictionary<Collider, int>();
+		private static Dictionary<Enemy, int> numTimesEnemiesHitThisTick = new Dictionary<Enemy, int>(RefEq<Enemy>.I);
 
 		private static bool hasDamage;
 
@@ -85,12 +88,12 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Weapons
 		{
 			if (nextCheckDamageTime > MyTime.time) return;
 			nextCheckDamageTime = MyTime.time + collisionCooldown;
-			int count = EnemyTargeting.GetEnemiesInRadiusSafe(this, transform.position, GetHitboxRadius(), out Collider[] enemies);
+			int count = EnemyTargeting.Query(qh, transform.position, GetHitboxRadius());
 			for (int i = 0; i < count; i++)
 			{
-				Collider collider = enemies[i];
-				numTimesEnemiesHitThisTick.TryGetValue(collider, out int hits);
-				numTimesEnemiesHitThisTick[collider] = hits + 1;
+				Enemy enemy = qh.en[i];
+				numTimesEnemiesHitThisTick.TryGetValue(enemy, out int hits);
+				numTimesEnemiesHitThisTick[enemy] = hits + 1;
 				hasDamage = true;
 			}
 		}
@@ -102,8 +105,9 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Weapons
 			bool firstHit = true;
 			foreach (var entry in numTimesEnemiesHitThisTick)
 			{
-				if (!EnemyManager.Instance.GetEnemy(entry.Key, out var enemy)) continue;
-				Vector3 direction = enemy.transform.position - Assets.Scripts.Actors.Player.MyPlayer.Instance.transform.position;
+				Enemy enemy = entry.Key;
+				if (enemy.IsDeadOrDyingNextFrame()) continue;
+				Vector3 direction = enemy.GetCenterPosition() - Assets.Scripts.Actors.Player.MyPlayer.Instance.tf.position;
 				direction.y = 0f;
 				DamageContainer dc;
 				if (IsWeaponAttack())

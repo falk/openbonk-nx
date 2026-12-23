@@ -8,8 +8,13 @@ namespace Assets.Scripts.Inventory.Stats
 	{
 		public static float GetStat(EStat stat)
 		{
-			if (GameManager.Instance.GetPlayerInventory() == null) throw new System.Exception("Failed to get stat: " + stat);
-			return MyPlayer.Instance.inventory.playerStats.GetStat(stat);
+			var player = MyPlayer.Instance;
+			if ((object)player != null)
+			{
+				var inventory = player.inventory;
+				if (inventory != null) return inventory.playerStats.fin[(int)stat];
+			}
+			throw new System.Exception("Failed to get stat: " + stat);
 		}
 
 		public static float GetStatRaw(EStat stat)
@@ -20,8 +25,9 @@ namespace Assets.Scripts.Inventory.Stats
 
 		public static StatComponents GetStatComponents(EStat stat)
 		{
-			if (GameManager.Instance.GetPlayerInventory() == null) throw new System.Exception("Failed to get stat: " + stat);
-			return MyPlayer.Instance.inventory.playerStats.statValuesMap[stat];
+			var player = MyPlayer.Instance;
+			if ((object)player == null || player.inventory == null) throw new System.Exception("Failed to get stat: " + stat);
+			return player.inventory.playerStats.comp[(int)stat];
 		}
 
 		public static bool HasStats()

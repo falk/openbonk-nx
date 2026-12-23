@@ -11,7 +11,4 @@ public class AnimatedOutline : MonoBehaviour
 		image.material.SetVector("_RectSize", new Vector4(rect.width, rect.height, 0f, 0f));
 	}
 
-	private void Update()
-	{
-	}
 }

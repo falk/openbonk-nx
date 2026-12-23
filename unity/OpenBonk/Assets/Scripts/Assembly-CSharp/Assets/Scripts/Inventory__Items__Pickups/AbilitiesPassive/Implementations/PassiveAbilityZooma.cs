@@ -16,6 +16,8 @@ namespace Assets.Scripts.Inventory__Items__Pickups.AbilitiesPassive.Implementati
 {
 	public class PassiveAbilityZooma : PassiveAbility
 	{
+		private static readonly EnemyHits qh = new EnemyHits();
+
 		private float chargePerMeter = .006f;
 
 		private float checkInterval = .5f;
@@ -53,11 +55,11 @@ namespace Assets.Scripts.Inventory__Items__Pickups.AbilitiesPassive.Implementati
 		{
 			if (accumulatedCharge < 1f) return;
 			accumulatedCharge = 0f;
-			int count = EnemyTargeting.GetEnemiesInRadiusSafe(this, enemy.transform.position, 6f, out Collider[] targets);
+			int count = EnemyTargeting.Query(qh, enemy.GetCenterPosition(), 6f);
 			for (int i = 0; i < count; i++)
 			{
-				if (!EnemyManager.Instance.GetEnemy(targets[i], out var target)) continue;
-				Vector3 direction = (enemy.transform.position - MyPlayer.Instance.transform.position).normalized;
+				Enemy target = qh.en[i]; if (target.IsDeadOrDyingNextFrame()) continue;
+				Vector3 direction = (enemy.GetCenterPosition() - MyPlayer.Instance.tf.position).normalized;
 				reuseDc = WeaponUtility.GetDamageContainer(reuseDc, GetDamage(), .5f, damageSource, direction, target);
 				reuseDc.element = EElement.Lightning;
 				target.DamageFromPlayerOther(reuseDc);
@@ -74,7 +76,7 @@ namespace Assets.Scripts.Inventory__Items__Pickups.AbilitiesPassive.Implementati
 		{
 			if (MyTime.time < nextCheckTime || accumulatedCharge >= 1f) return;
 			nextCheckTime = MyTime.time + checkInterval;
-			Vector3 position = MyPlayer.Instance.transform.position;
+			Vector3 position = MyPlayer.Instance.tf.position;
 			accumulatedCharge = Mathf.Min(1f, accumulatedCharge + Vector3.Distance(position, lastPos) * chargePerMeter);
 			lastPos = position;
 		}

@@ -1,3 +1,4 @@
+using Assets.Scripts.Actors.Enemies;
 using Assets.Scripts.Inventory__Items__Pickups.Weapons;
 using Assets.Scripts.Inventory__Items__Pickups.Weapons.Projectiles;
 using Assets.Scripts.Actors.Player;
@@ -25,11 +26,11 @@ public class ProjectileSniper : ProjectileBase
 		if (MyPlayer.Instance == null || weaponBase?.weaponData == null || GameManager.Instance == null) return false;
 		attackDir = GetAttackDir(projectileIndex).normalized;
 		if (attackDir == Vector3.zero) return false;
-		transform.SetPositionAndRotation(GetShootingPosition(), Quaternion.LookRotation(attackDir));
-		transform.localScale = Vector3.one * projectileRadius;
+		tf.SetPositionAndRotation(GetShootingPosition(), Quaternion.LookRotation(attackDir));
+		tf.localScale = Vector3.one * projectileRadius;
 		maxDistance = 999f;
 		hitRaycast = default;
-		if (Physics.Raycast(transform.position, attackDir, out RaycastHit hit, maxDistance, GameManager.Instance.whatIsGroundAndObjects))
+		if (Physics.Raycast(tf.position, attackDir, out RaycastHit hit, maxDistance, GameManager.Instance.whatIsGroundAndObjects))
 		{
 			hitRaycast = hit;
 			maxDistance = hit.distance;
@@ -41,7 +42,7 @@ public class ProjectileSniper : ProjectileBase
 
 	private Vector3 GetShootingPosition()
 	{
-		return MyPlayer.Instance.transform.position + Vector3.up * weaponBase.weaponData.spawnOffset.y;
+		return MyPlayer.Instance.tf.position + Vector3.up * weaponBase.weaponData.spawnOffset.y;
 	}
 
 	private Vector3 GetAttackDir(int projectileIndex)
@@ -66,7 +67,7 @@ public class ProjectileSniper : ProjectileBase
 				return (worldHit.point - GetShootingPosition()).normalized;
 			return ray.direction;
 		}
-		var targetEnemy = EnemyTargeting.GetEnemy(transform.position, WeaponUtility.GetWeaponRange(weaponBase), projectileIndex, weaponBase.weaponData.useVision, null);
+		var targetEnemy = EnemyTargeting.GetEnemy(tf.position, WeaponUtility.GetWeaponRange(weaponBase), projectileIndex, weaponBase.weaponData.useVision, null);
 		return targetEnemy != null ? (targetEnemy.GetFeetPosition() - player.GetFeetPosition()).normalized : direction;
 	}
 
@@ -83,7 +84,7 @@ public class ProjectileSniper : ProjectileBase
 	{
 		if (distTravelled >= maxDistance) return;
 		float step = bulletSpeed * MyTime.deltaTime;
-		transform.position += attackDir * step;
+		tf.position += attackDir * step;
 		distTravelled += step;
 		if (distTravelled >= maxDistance && hitRaycast.collider != null && PoolManager.Instance?.bulletHitPool != null)
 		{
@@ -99,14 +100,14 @@ public class ProjectileSniper : ProjectileBase
 	public void Hitscan(WeaponBase weaponBase, float radius)
 	{
 		if (GameManager.Instance == null || EnemyManager.Instance == null || MyPlayer.Instance == null || weaponBase == null) return;
-		int count = Physics.SphereCastNonAlloc(transform.position, radius, attackDir, raycastBuffer, maxDistance, GameManager.Instance.whatIsEnemy);
+		int count = Physics.SphereCastNonAlloc(tf.position, radius, attackDir, raycastBuffer, maxDistance, GameManager.Instance.whatIsEnemy);
 		for (int i = 0; i < count; i++)
 		{
 			Collider collider = raycastBuffer[i].collider;
 			if (collider == null || !EnemyManager.Instance.GetEnemy(collider, out var enemy) || enemy == null) continue;
-			Vector3 directionToEnemy = (enemy.GetCenterPosition() - MyPlayer.Instance.transform.position).normalized;
+			Vector3 directionToEnemy = (enemy.GetCenterPosition() - MyPlayer.Instance.tf.position).normalized;
 			enemy.DamageFromPlayerWeapon(WeaponUtility.GetDamageContainer(weaponBase, this, enemy, directionToEnemy));
-			if (weaponAttack != null) weaponAttack.ProjectileHit(collider.ClosestPoint(transform.position), GetMovementDirection(), true, true);
+			if (weaponAttack.WantsHit()) weaponAttack.ProjectileHit(collider.ClosestPoint(tf.position), GetMovementDirection(), true, true);
 		}
 	}
 

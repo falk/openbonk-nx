@@ -101,9 +101,6 @@ public class NewRecordUI : MonoBehaviour
 	{
 	}
 
-	private void Update()
-	{
-	}
 
 	private void Animate()
 	{

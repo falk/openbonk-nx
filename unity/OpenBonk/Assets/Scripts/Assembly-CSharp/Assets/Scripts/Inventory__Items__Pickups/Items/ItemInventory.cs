@@ -28,6 +28,18 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Items
 
 		private Dictionary<EItem, string> itemToStringCache = new Dictionary<EItem, string>();
 
+		// The same items in the same order as the collections above, resolved once per change
+		// instead of with a dictionary lookup per item per hit.
+		private ItemBase[] tickItems = new ItemBase[0];
+
+		private ItemBase[] onHitItems = new ItemBase[0];
+
+		private ItemBase[] preAttackItems = new ItemBase[0];
+
+		private ItemBase[] allItems = new ItemBase[0];
+
+		private int lamps;
+
 		private DamageContainer postDamageDc = new DamageContainer(0f, "");
 
 		public ItemInventory()
@@ -48,6 +60,7 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Items
 			if (!itemsSorted.Contains(eItem)) { itemsSorted.Add(eItem); SortItems(); }
 			if (item.HasOnHitEffectProc() && itemsWithOnHitProcs.Add(eItem)) { itemsWithOnHitSorted.Add(eItem); SortOnHitItems(); }
 			if (item.HasPreAttackProc()) itemsWithPreAttackProcs.Add(eItem);
+			Rebuild();
 			A_ItemAdded?.Invoke(eItem);
 		}
 
@@ -73,7 +86,29 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Items
 				items.Remove(eItem);
 				if (itemsSorted.Remove(eItem)) SortItems();
 			}
+			Rebuild();
 			A_ItemRemoved?.Invoke(eItem, showEffect);
+		}
+
+		private void Rebuild()
+		{
+			int n = 0;
+			var tick = new ItemBase[itemsSorted.Count];
+			foreach (EItem item in itemsSorted) tick[n++] = items[item];
+			n = 0;
+			var onHit = new ItemBase[itemsWithOnHitSorted.Count];
+			foreach (EItem item in itemsWithOnHitSorted) onHit[n++] = items[item];
+			n = 0;
+			var pre = new ItemBase[itemsWithPreAttackProcs.Count];
+			foreach (EItem item in itemsWithPreAttackProcs) pre[n++] = items[item];
+			n = 0;
+			var all = new ItemBase[items.Count];
+			foreach (ItemBase item in items.Values) all[n++] = item;
+			tickItems = tick;
+			onHitItems = onHit;
+			preAttackItems = pre;
+			allItems = all;
+			lamps = GetAmount(EItem.OverpoweredLamp);
 		}
 
 		private void SortItems()
@@ -89,14 +124,15 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Items
 		public void Tick()
 		{
 			if (MyTime.paused) return;
-			foreach (EItem item in itemsSorted) items[item].Tick();
+			ItemBase[] list = tickItems;
+			for (int i = 0; i < list.Length; i++) list[i].Tick();
 		}
 
 		public StatComponents PreAttack(DamageContainer dc, StatComponents itemModifierStatComponents)
 		{
 			itemModifierStatComponents.Recycle();
-			foreach (EItem item in itemsWithPreAttackProcs)
-				items[item].PreAttack(dc, itemModifierStatComponents);
+			ItemBase[] list = preAttackItems;
+			for (int i = 0; i < list.Length; i++) list[i].PreAttack(dc, itemModifierStatComponents);
 			return itemModifierStatComponents;
 		}
 
@@ -104,13 +140,14 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Items
 		{
 			if (dc.procCoefficient <= 0f) return;
 			postDamageDc.Copy(dc);
-			int repetitions = 1 + GetAmount(EItem.OverpoweredLamp);
+			ItemBase[] list = onHitItems;
+			int repetitions = 1 + lamps;
 			for (int i = 0; i < repetitions; i++)
 			{
-				foreach (EItem item in itemsWithOnHitSorted)
+				for (int j = 0; j < list.Length; j++)
 				{
-					if (dc.enemy == null) break;
-					items[item].ProcOnHitEffects(postDamageDc);
+					if ((object)dc.enemy == null) break;
+					list[j].ProcOnHitEffects(postDamageDc);
 				}
 			}
 		}
@@ -124,7 +161,8 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Items
 		private void OnLateFixedUpdate()
 		{
 			if (MyTime.paused) return;
-			foreach (ItemBase item in items.Values) item.LateFixedUpdate();
+			ItemBase[] list = allItems;
+			for (int i = 0; i < list.Length; i++) list[i].LateFixedUpdate();
 		}
 
 		public void StatWasModified(EStat stat)

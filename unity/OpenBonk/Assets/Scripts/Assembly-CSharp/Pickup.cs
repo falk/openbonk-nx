@@ -42,21 +42,30 @@ public class Pickup : MonoBehaviour
 	public bool animateRotation;
 
 	public bool animatePosition;
+	private Transform tf;
+	internal Vector3 at;	// world position, for XpOrbBatch
+	private bool waking;
+	internal XpDamager damager;
 
 	private void OnEnable()
 	{
+		if (waking) return;
+		if (tf is null) tf = transform;
+		if (damager is not null) damager.Arm();
 		A_ValueUpdated?.Invoke(value);
 		pickedUp = false;
 		target = null;
 		speed = 0f;
-		startPosition = transform.position;
+		startPosition = at = tf.position;
 		collider.enabled = true;
 	}
 
 	public void Set(Vector3 pos, int value, float pickupDelay)
 	{
+		if (!enabled) enabled = true;	// reused straight from its idle state
 		SetValue(value);
-		transform.position = startPosition = pos;
+		if (tf is null) tf = transform;
+		tf.position = startPosition = at = pos;
 		readyForPickupTime = MyTime.time + pickupDelay;
 		ignoreMagnetMultiplier = ePickup > EPickup.Gold;
 	}
@@ -84,9 +93,10 @@ public class Pickup : MonoBehaviour
 
 	private void OnTriggerStay(Collider other)
 	{
-		if (!CanPickup() || readyForPickupTime > MyTime.time || !other.CompareTag("Player")) return;
-		if (ignoreMagnetMultiplier && (other.transform.position - transform.position).sqrMagnitude > 16f) return;
-		StartFollowingPlayer(other.transform);
+		if (pickedUp || readyForPickupTime > MyTime.time || !other.CompareTag("Player") || !CanPickup()) return;
+		Transform player = other.transform;
+		if (ignoreMagnetMultiplier && (player.position - tf.position).sqrMagnitude > 16f) return;
+		StartFollowingPlayer(player);
 	}
 
 	public void StartFollowingPlayer(Transform target)
@@ -95,6 +105,7 @@ public class Pickup : MonoBehaviour
 		pickedUp = true;
 		speed = -20f;
 		collider.enabled = false;
+		if (!enabled) { waking = true; enabled = true; waking = false; }
 	}
 
 	internal void ApplyPickup()
@@ -126,25 +137,28 @@ public class Pickup : MonoBehaviour
 
 	private void Update()
 	{
-		if (animateRotation) transform.Rotate(0f, Time.deltaTime * floatRotationSpeed, 0f, Space.World);
-		if (pickedUp && target != null)
+		if (!pickedUp)
 		{
-			Vector3 pos = transform.position;
-			float myDt = MyTime.deltaTime;
-			transform.position = pos + (target.position - pos).normalized * (myDt * speed);
-			bool fast = MyTime.timeScale > 10f;
-			float desiredSpeed = fast ? 150f : 50f;
-			if (speed < desiredSpeed - 1f) speed = Mathf.Lerp(speed, desiredSpeed, (fast ? 4f : 2.5f) * myDt);
+			// Waiting on the ground: trigger messages still arrive while disabled.
+			if (!animateRotation && !animatePosition) { enabled = false; return; }
+			if (animateRotation) tf.Rotate(0f, Time.deltaTime * floatRotationSpeed, 0f, Space.World);
+			if (animatePosition)
+				tf.position = at = startPosition + Vector3.up * (Mathf.PingPong((Time.time + floatRandomOffset) * floatSpeed, 2f * floatOffset) - floatOffset * 0.5f);
+			return;
 		}
-		else if (animatePosition)
-		{
-			transform.position = startPosition + Vector3.up * (Mathf.PingPong((Time.time + floatRandomOffset) * floatSpeed, 2f * floatOffset) - floatOffset * 0.5f);
-		}
+		if (animateRotation) tf.Rotate(0f, Time.deltaTime * floatRotationSpeed, 0f, Space.World);
+		if (target == null) return;
+		Vector3 pos = tf.position;
+		float myDt = MyTime.deltaTime;
+		tf.position = at = pos + (target.position - pos).normalized * (myDt * speed);
+		bool fast = MyTime.timeScale > 10f;
+		float desiredSpeed = fast ? 150f : 50f;
+		if (speed < desiredSpeed - 1f) speed = Mathf.Lerp(speed, desiredSpeed, (fast ? 4f : 2.5f) * myDt);
 	}
 
 	private void FixedUpdate()
 	{
-		if (pickedUp && target != null && (target.position - transform.position).sqrMagnitude < (speed > 50f ? 1f : 0.25f)) ApplyPickup();
+		if (pickedUp && target != null && (target.position - tf.position).sqrMagnitude < (speed > 50f ? 1f : 0.25f)) ApplyPickup();
 	}
 
 	public virtual bool CanPickup()

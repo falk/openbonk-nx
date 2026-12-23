@@ -23,9 +23,6 @@ namespace RetroArsenalLib
 		{
 		}
 
-		private void Update()
-		{
-		}
 
 		public void UpdateToolTip(string toolTipText)
 		{

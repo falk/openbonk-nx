@@ -36,9 +36,6 @@ public class MapMenu : MonoBehaviour
 	{
 	}
 
-	private void Update()
-	{
-	}
 
 	private void OnDestroy()
 	{

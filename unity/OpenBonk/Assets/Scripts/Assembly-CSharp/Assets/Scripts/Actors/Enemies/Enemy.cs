@@ -274,6 +274,28 @@ namespace Assets.Scripts.Actors.Enemies
 
 		private float basePowerupDropChance = 0.01f;
 
+		// Engine state mirrored on the C# side so the per-tick and per-hit code does not
+		// have to ask for it.
+		[NonSerialized] public bool live;
+
+		[NonSerialized] public bool colliderOn;
+
+		[NonSerialized] public int visit;
+
+		[NonSerialized] public Transform tf;
+
+		[NonSerialized] public GameObject colliderObject;
+
+		private Transform rendererTf;
+
+		private Vector3 cachedPosition;
+
+		private int cachedPositionStamp;
+
+		private static bool timeFreeze;
+
+		private static int timeFreezeStamp;
+
 		public EnemyData enemyData { get; private set; }
 
 		public float meshHeight { get; private set; }
@@ -311,7 +333,12 @@ namespace Assets.Scripts.Actors.Enemies
 			// effects, boss-specific setup and special attacks still need recovery.
 			deathFunctionCalled = false;
 			gameObject.SetActive(true);
-			gameObject.layer = LayerMask.NameToLayer("Enemy");
+			gameObject.layer = Layers.Enemy;
+			live = true;
+			tf = transform;
+			rendererTf = renderer.transform;
+			colliderObject = collider.gameObject;
+			cachedPositionStamp = 0;
 			this.enemyData = enemyData;
 			this.id = id;
 			this.waveNumber = waveNumber;
@@ -349,6 +376,7 @@ namespace Assets.Scripts.Actors.Enemies
 			rb.mass = enemyData.mass;
 			transform.position = pos + Vector3.up * (meshHeight * 0.5f);
 			rb.position = transform.position;
+			cachedPositionStamp = 0;
 			enemyMovement.Init();
 			if (MyPlayer.Instance.inventory.statusEffects.HasStatusEffect(Assets.Scripts.Inventory__Items__Pickups.Stats.EStatusEffect.TimeFreeze)) { animatedMesh.Pause(); enemyMovement.StopMovement(); }
 			collider.radius = enemyData.colliderRadius * size;
@@ -562,10 +590,19 @@ namespace Assets.Scripts.Actors.Enemies
 			MyTime.A_Pause += OnPaused;
 			PlayerStatusEffects.A_StatusEffectAdded += OnStatusEffectAdded;
 			PlayerStatusEffects.A_StatusEffectRemoved += OnStatusEffectRemoved;
+			tf = transform;
+			rendererTf = renderer.transform;
+			colliderObject = collider.gameObject;
+		}
+
+		private void OnDisable()
+		{
+			live = false;
 		}
 
 		private void OnDestroy()
 		{
+			live = colliderOn = false;
 			MyTime.A_Pause -= OnPaused;
 			PlayerStatusEffects.A_StatusEffectAdded -= OnStatusEffectAdded;
 			PlayerStatusEffects.A_StatusEffectRemoved -= OnStatusEffectRemoved;
@@ -588,7 +625,7 @@ namespace Assets.Scripts.Actors.Enemies
 		private IEnumerator StartTeleporting(Vector3 toPosition, bool skipStart = false)
 		{
 			if (state == EEnemyState.Teleporting) yield break;
-			collider.enabled = false;
+			collider.enabled = colliderOn = false;
 			enemyMovement.StopMovement();
 			state = EEnemyState.Teleporting;
 			float height = meshHeight * -1.25f;
@@ -604,13 +641,13 @@ namespace Assets.Scripts.Actors.Enemies
 				}
 			}
 			transform.position = toPosition;
+			cachedPositionStamp = 0;
 			renderer.transform.localPosition = original + Vector3.up * height;
 			Vector3 facing = target.transform.position - transform.position;
 			facing.y = 0f;
 			transform.rotation = Quaternion.LookRotation(facing);
 			enemyMovement.SetDesiredRotation(target.transform.position);
-			GameObject fx = PoolManager.Instance.enemySpawnFxPool.Get();
-			if (fx != null) fx.GetComponent<EnemySpawnParticles>().Set(this);
+			PoolManager.Instance.EnemySpawnFx(this);
 			progress = 0f;
 			while (progress < 1f)
 			{
@@ -620,21 +657,20 @@ namespace Assets.Scripts.Actors.Enemies
 			}
 			state = EEnemyState.Default;
 			renderer.transform.localPosition = original;
-			collider.enabled = true;
+			collider.enabled = colliderOn = true;
 			if (!MyPlayer.Instance.inventory.statusEffects.HasStatusEffect(EStatusEffect.TimeFreeze)) enemyMovement.StartMovement();
 		}
 
 		private IEnumerator Despawn()
 		{
 			if (state == EEnemyState.Teleporting || hp <= 0f) yield break;
-			collider.enabled = false;
+			collider.enabled = colliderOn = false;
 			enemyMovement.StopMovement();
 			state = EEnemyState.Teleporting;
 			float progress = 0f;
 			float height = meshHeight * -1.25f;
 			Vector3 original = renderer.transform.localPosition;
-			GameObject fx = PoolManager.Instance.enemySpawnFxPool.Get();
-			if (fx != null) fx.GetComponent<EnemySpawnParticles>().Set(this);
+			PoolManager.Instance.EnemySpawnFx(this);
 			while (progress < 1f)
 			{
 				progress += MyTime.deltaTime / teleportTime;
@@ -643,7 +679,7 @@ namespace Assets.Scripts.Actors.Enemies
 			}
 			state = EEnemyState.Default;
 			renderer.transform.localPosition = original;
-			collider.enabled = true;
+			collider.enabled = colliderOn = true;
 			enemyMovement.StartMovement();
 			ReleaseToPool();
 		}
@@ -667,7 +703,7 @@ namespace Assets.Scripts.Actors.Enemies
 
 		public bool HasDebuff(EDebuff debuff)
 		{
-			return debuffs.ContainsKey(debuff);
+			return debuffs.Count != 0 && debuffs.ContainsKey(debuff);
 		}
 
 		public void ReleaseEcho()
@@ -697,17 +733,16 @@ namespace Assets.Scripts.Actors.Enemies
 			if (hp <= 0f) EnemyDied(dc);
 			else
 			{
-				if (SaveManager.Instance != null && SaveManager.Instance.config?.cfVisualsSettings != null &&
-					SaveManager.Instance.config.cfVisualsSettings.damage_flash == 1 && MyTime.time > readyToFlashTime)
+				if (MyTime.time > readyToFlashTime && SaveManager.Instance?.config?.cfVisualsSettings?.damage_flash == 1)
 				{
-					if (renderer != null) renderer.sharedMaterial = whiteMaterial;
+					renderer.sharedMaterial = whiteMaterial;
 					flashing = true;
 					stopFlashTime = MyTime.time + flashTime;
 					readyToFlashTime = stopFlashTime + flashInterval;
 				}
 			}
 			if (enemyData.despawnTime > 0f && despawnAtTime <= 0f) despawnAtTime = MyTime.time + enemyData.despawnTime;
-			if (EffectManager.Instance != null) EffectManager.Instance.NewDamageNumbers(dc, this);
+			EffectManager.Instance?.NewDamageNumbers(dc, this);
 			if (dc.knockback > 0f) enemyMovement.Knockback(dc);
 			A_Damage?.Invoke(this, dc);
 			A_DamageNonStatic?.Invoke(this, dc);
@@ -753,7 +788,7 @@ namespace Assets.Scripts.Actors.Enemies
 			if (deathFunctionCalled) return;
 			hp = controlHp = 0f;
 			deathFunctionCalled = true;
-			gameObject.layer = LayerMask.NameToLayer("Default");
+			gameObject.layer = Layers.Default;
 			enemyMovement.StopMovement();
 			EnemyBehaviour.DeathBehaviour(this);
 			StopAllCoroutines();
@@ -778,22 +813,26 @@ namespace Assets.Scripts.Actors.Enemies
 
 		public void ReleaseToPool()
 		{
-			gameObject.SetActive(false);
-			PoolManager.Instance.enemyPool.Release(gameObject);
+			live = false;
+			GameObject go = gameObject;
+			go.SetActive(false);
+			PoolManager.Instance.enemyPool.Release(go);
 			ClearAllDebuffs();
 			A_EnemyReleasedFromPool?.Invoke(this);
 		}
 
 		public void MyFixedUpdate()
 		{
-			if (!gameObject.activeInHierarchy) return;
-			if (allowSpecialAttacks) specialAttackController?.Tick();
-			TryTeleport();
-			TryDespawn();
+			if (!live) return;
+			float now = MyTime.time;
+			EnemyData data = enemyData;
+			if (allowSpecialAttacks && specialAttackController != null) specialAttackController.Tick();
+			if (nextTeleportTimeCheck <= now) TryTeleport();
+			if (despawnAtTime > 0f && data.despawnTime > 0f) TryDespawn();
 			enemyMovement.MyFixedUpdate();
-			EnemyBehaviour.FixedUpdate(this);
-			VerifyPosition();
-			UpdateDamageFlash();
+			if (data.enemyName == EEnemy.BoomerSpider) EnemyBehaviour.FixedUpdate(this);
+			if (nextVerifyTime <= now) VerifyPosition();
+			if (flashing) UpdateDamageFlash();
 			if (debuffsToAdd.Count == 0) return;
 			_toAddBuffer.AddRange(debuffsToAdd.Values);
 			foreach (AddDebuffContainer pending in _toAddBuffer) AddDebuffImplementation(pending);
@@ -849,7 +888,7 @@ namespace Assets.Scripts.Actors.Enemies
 
 		public void DebuffTick()
 		{
-			if (!gameObject.activeInHierarchy || debuffTickBuffer?.Count > 0) return;
+			if (!live || debuffTickBuffer?.Count > 0) return;
 			if (debuffs.Count == 0)
 			{
 				debuffsToRemove.Clear();
@@ -864,7 +903,7 @@ namespace Assets.Scripts.Actors.Enemies
 				foreach (EnemyDebuff debuff in debuffTickBuffer)
 				{
 					debuff.Tick();
-					if (!gameObject.activeInHierarchy || id != tickEnemyId) return;
+					if (!live || id != tickEnemyId) return;
 					if (debuff.IsDone()) debuffsToRemove.Add(debuff.GetDebuffType());
 				}
 				foreach (EDebuff debuff in debuffsToRemove) RemoveDebuff(debuff, false);
@@ -924,7 +963,7 @@ namespace Assets.Scripts.Actors.Enemies
 		{
 			if (nextVerifyTime > MyTime.time) return;
 			nextVerifyTime = MyTime.time + 5f;
-			if (transform.position.y > MapInfo.DespawnEnemyHeight() + 1f) return;
+			if (GetCenterPosition().y > MapInfo.DespawnEnemyHeight() + 1f) return;
 			if ((enemyFlag & EEnemyFlag.AnyBoss) != 0) TeleportToPlayer();
 			Invoke(nameof(ReleaseToPool), 0f);
 		}
@@ -986,13 +1025,19 @@ namespace Assets.Scripts.Actors.Enemies
 
 		public void MyUpdate()
 		{
-			if (gameObject.activeInHierarchy) enemyMovement.MyUpdate();
+			if (live) enemyMovement.MyUpdate();
 		}
 
 		public bool CanMove()
 		{
-			return hp > 0f && (state == EEnemyState.Default || state == EEnemyState.FollowTarget) &&
-				target != null && !rb.isKinematic && !GameManager.Instance.IsTimeFreeze();
+			if (hp <= 0f || enemyMovement.kinematic || (state != EEnemyState.Default && state != EEnemyState.FollowTarget) ||
+				(object)target == null) return false;
+			if (timeFreezeStamp != MyTime.stamp)
+			{
+				timeFreezeStamp = MyTime.stamp;
+				timeFreeze = GameManager.Instance.IsTimeFreeze();
+			}
+			return !timeFreeze;
 		}
 
 		public bool IsRunningFromPlayer()
@@ -1029,22 +1074,31 @@ namespace Assets.Scripts.Actors.Enemies
 
 		public Vector3 GetCenterPosition()
 		{
-			return transform.position;
+			if (cachedPositionStamp != MyTime.stamp)
+			{
+				cachedPosition = tf.position;
+				cachedPositionStamp = MyTime.stamp;
+			}
+			return cachedPosition;
 		}
 
 		public Vector3 GetFeetPosition()
 		{
-			return renderer.transform.position;
+			return rendererTf.position;
 		}
 
 		public Vector3 GetHeadPosition()
 		{
-			return transform.position + Vector3.up * (meshHeight * 0.7f);
+			Vector3 p = GetCenterPosition();
+			p.y += meshHeight * 0.7f;
+			return p;
 		}
 
 		public Vector3 GetGroundCheckPosition()
 		{
-			return transform.position + Vector3.down * (meshHeight * .5f) + Vector3.up * .25f;
+			Vector3 p = GetCenterPosition();
+			p.y += .25f - meshHeight * .5f;
+			return p;
 		}
 
 		public bool IsImportantEnemy()
@@ -1064,7 +1118,9 @@ namespace Assets.Scripts.Actors.Enemies
 
 		public Vector3 GetBottomPosition()
 		{
-			return transform.position + Vector3.down * (meshHeight * .5f);
+			Vector3 p = GetCenterPosition();
+			p.y -= meshHeight * .5f;
+			return p;
 		}
 
 		public float GetPowerupDropChance()

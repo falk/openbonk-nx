@@ -22,6 +22,9 @@ namespace Utility
 
 		private static Collider[] coneCastBuffer = new Collider[EnemyManager.maxNumEnemiesPooled + 1];
 
+		private static Collider lastGround;
+		private static bool lastGroundIsWorld;
+
 		public static Vector3 RayToGround(Vector3 pos, float maxDistance = 9999f)
 		{
 			return RayToGround(pos, GameManager.Instance.whatIsGround, maxDistance);
@@ -29,8 +32,11 @@ namespace Utility
 
 		public static Vector3 RayToGround(Vector3 pos, LayerMask layerMask, float maxDistance = 9999f)
 		{
-			if (Physics.Raycast(pos, Vector3.down, out RaycastHit hit, maxDistance, layerMask) && hit.collider.gameObject.name != "WorldCollider") return hit.point;
-			return pos;
+			if (!Physics.Raycast(pos, Vector3.down, out RaycastHit hit, maxDistance, layerMask)) return pos;
+			// Reading a name allocates a string; the ground is nearly always the same few colliders.
+			Collider ground = hit.collider;
+			if (!ReferenceEquals(ground, lastGround)) { lastGround = ground; lastGroundIsWorld = ground.gameObject.name == "WorldCollider"; }
+			return lastGroundIsWorld ? pos : hit.point;
 		}
 
 		public static List<Collider> ConeCastAll(Vector3 origin, Vector3 direction, float maxDistance, float coneAngle)

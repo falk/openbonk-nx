@@ -32,15 +32,15 @@ internal sealed class AndroidXpEchoReuseProbe : MonoBehaviour
         pickup.Set(Vector3.up * 500f, 1, 100f);
         visuals.SetEchoXp();
         pickup.AddValue(1);
-        bool echoRetained = Close(visuals.ps.main.startColor.color, visuals.c_echo);
+        bool echoRetained = Close(visuals.color, (Color32)visuals.c_echo.linear);
         pool.Release(obj);
         var reused = pool.Get();
         var reusedPickup = reused.GetComponent<Pickup>();
         var reusedVisuals = reused.GetComponent<XpVisuals>();
         reusedPickup.Set(Vector3.up * 500f, 1, 100f);
-        bool normal = Close(reusedVisuals.ps.main.startColor.color, reusedVisuals.c_low);
+        bool normal = Close(reusedVisuals.color, (Color32)reusedVisuals.c_low.linear);
         reusedPickup.AddValue(9);
-        bool medium = Close(reusedVisuals.ps.main.startColor.color, reusedVisuals.c_mid);
+        bool medium = Close(reusedVisuals.color, (Color32)reusedVisuals.c_mid.linear);
         bool sameObject = reused == obj;
         pool.Release(reused);
         Debug.Log($"XP echo reuse probe {(sameObject && echoRetained && normal && medium ? "PASS" : "FAIL")}: sameObject={sameObject}, activeEcho={echoRetained}, normalAfterReuse={normal}, medium={medium}");

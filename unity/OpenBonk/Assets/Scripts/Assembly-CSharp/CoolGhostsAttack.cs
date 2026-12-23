@@ -23,9 +23,6 @@ public class CoolGhostsAttack : ConstantAttack
 	{
 	}
 
-	private void FixedUpdate()
-	{
-	}
 
 	private void EnsureAngles(int count)
 	{

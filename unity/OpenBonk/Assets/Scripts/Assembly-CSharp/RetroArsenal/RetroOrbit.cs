@@ -44,8 +44,5 @@ namespace RetroArsenal
 		{
 		}
 
-		private void LateUpdate()
-		{
-		}
 	}
 }

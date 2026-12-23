@@ -7,12 +7,6 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Weapons
 	{
 		private Enemy target;
 
-		private void FixedUpdate()
-		{
-		}
 
-		private void Update()
-		{
-		}
 	}
 }

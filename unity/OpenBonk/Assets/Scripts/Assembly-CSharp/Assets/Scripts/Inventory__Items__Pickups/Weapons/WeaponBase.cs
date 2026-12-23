@@ -16,7 +16,9 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Weapons
 
 		public int level;
 
-		private Dictionary<EStat, float> weaponStats = new Dictionary<EStat, float>();
+		private readonly float[] weaponStats = new float[64];
+
+		private ulong weaponStatsSet;
 
 		private List<List<StatModifier>> upgrades;
 
@@ -91,7 +93,9 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Weapons
 					if (entry.Key == stat)
 						foreach (StatModifier modifier in entry.Value.GetModifiers())
 							ApplyStatModifier(modifier, 1, ref flat, ref addition, ref multiplication);
-			weaponStats[stat] = (GetBaseValue(stat) + flat) * (addition + 1f) * multiplication;
+			float value = (GetBaseValue(stat) + flat) * (addition + 1f) * multiplication;
+			weaponStats[(int)stat] = stat == EStat.AttackSpeed ? Mathf.Max(0.01f, value) : value;
+			weaponStatsSet |= 1UL << (int)stat;
 			A_WeaponStatUpdate?.Invoke(stat, weaponData.eWeapon);
 		}
 
@@ -112,8 +116,8 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Weapons
 
 		public float GetValue(EStat stat)
 		{
-			float value = weaponStats[stat];
-			return stat == EStat.AttackSpeed ? Mathf.Max(0.01f, value) : value;
+			if ((weaponStatsSet >> (int)stat & 1UL) == 0) throw new KeyNotFoundException(stat.ToString());
+			return weaponStats[(int)stat];
 		}
 
 		public void WeaponPassiveChanged(EStat stat)

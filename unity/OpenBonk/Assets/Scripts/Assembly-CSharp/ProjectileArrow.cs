@@ -1,3 +1,4 @@
+using Assets.Scripts.Actors.Enemies;
 using Assets.Scripts.Inventory__Items__Pickups.Weapons.Projectiles;
 using Assets.Scripts.Inventory__Items__Pickups.Weapons;
 using Assets.Scripts.Actors.Player;
@@ -33,15 +34,15 @@ public class ProjectileArrow : ProjectileBase
 		{
 			baseDir = Vector3.zero;
 			float range = projectileSpeed * projectileSpeed / (2f * speedReduction);
-			var target = EnemyTargeting.GetEnemy(transform.position, range, 0, true, null);
+			var target = EnemyTargeting.GetEnemy(tf.position, range, 0, true, null);
 			if (target == null) return false;
 			baseDir = (target.GetFeetPosition() - MyPlayer.Instance.GetFeetPosition()).normalized;
 		}
 		if (baseDir.sqrMagnitude < 0.0000000001f) return false;
 		Vector3 normal = MyPlayer.Instance.playerMovement.DashSurfaceNormal;
 		Vector3 shotDirection = Quaternion.AngleAxis(GetAngle(projectileIndex, WeaponUtility.GetAttackQuantity(weaponBase)), normal) * baseDir;
-		transform.rotation = Quaternion.LookRotation(shotDirection);
-		transform.position = MyPlayer.Instance.transform.position;
+		tf.rotation = Quaternion.LookRotation(shotDirection);
+		tf.position = MyPlayer.Instance.tf.position;
 		return true;
 	}
 
@@ -54,7 +55,7 @@ public class ProjectileArrow : ProjectileBase
 
 	protected override Vector3 GetMovementDirection()
 	{
-		return transform.forward;
+		return tf.forward;
 	}
 
 	protected override void MyFixedUpdate()

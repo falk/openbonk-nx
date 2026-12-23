@@ -18,11 +18,14 @@ public class SilverFlying : MonoBehaviour
 	private float rndMaxSpeed = 40f;
 
 	private float rndTime;
+	private Vector3 position;
+	private Transform tf;
 
 	public void Set(Vector3 pos)
 	{
 		gameObject.SetActive(true);
-		transform.position = pos;
+		if (tf is null) tf = transform;
+		tf.position = position = pos;
 		speed = -20f;
 		target = MyPlayer.Instance.transform;
 		pickedUp = false;
@@ -34,21 +37,23 @@ public class SilverFlying : MonoBehaviour
 	private void Update()
 	{
 		if (target == null || pickedUp) return;
-		transform.position += (target.position - transform.position).normalized * MyTime.deltaTime * speed;
-		if (speed < 49f) speed = Mathf.Lerp(speed, 50f, 2f * MyTime.deltaTime);
+		float dt = MyTime.deltaTime;
+		position += (target.position - position).normalized * (dt * speed);
+		if (speed < 49f) speed = Mathf.Lerp(speed, 50f, 2f * dt);
 		if (rndTime < 1f)
 		{
 			rndTime += Time.deltaTime;
 			float t = Mathf.Clamp01(rndTime);
 			float eased = Mathf.Sqrt(1f - (t - 1f) * (t - 1f));
 			rndSpeed = Mathf.Lerp(rndMaxSpeed, 0f, eased);
-			transform.position += randomDir * (rndSpeed * MyTime.deltaTime);
+			position += randomDir * (rndSpeed * dt);
 		}
+		tf.position = position;
 	}
 
 	private void FixedUpdate()
 	{
-		if (!pickedUp && target != null && (target.position - transform.position).sqrMagnitude < 0.5f) Pickup();
+		if (!pickedUp && target != null && (target.position - position).sqrMagnitude < 0.5f) Pickup();
 	}
 
 	private void Pickup()

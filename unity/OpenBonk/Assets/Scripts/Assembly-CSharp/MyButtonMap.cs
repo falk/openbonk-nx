@@ -33,7 +33,4 @@ public class MyButtonMap : MyButton
 	{
 	}
 
-	private new void Update()
-	{
-	}
 }

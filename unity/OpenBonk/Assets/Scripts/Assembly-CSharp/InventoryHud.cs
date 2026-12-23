@@ -18,6 +18,8 @@ public class InventoryHud : MonoBehaviour
 
 	private List<InventoryItemPrefabUI> tomeContainers;
 
+	private bool dirty;
+
 	private void Start()
 	{
 		weaponContainers = new List<InventoryItemPrefabUI>();
@@ -42,6 +44,7 @@ public class InventoryHud : MonoBehaviour
 
 	public void Refresh()
 	{
+		dirty = false;
 		if (GameManager.Instance == null || GameManager.Instance.GetPlayerInventory() == null || itemContainerPrefab == null) return;
 		PlayerInventory inventory = GameManager.Instance.GetPlayerInventory();
 		foreach (var entry in weaponContainers) if (entry != null) entry.gameObject.SetActive(false);
@@ -81,11 +84,17 @@ public class InventoryHud : MonoBehaviour
 
 	private void OnTomeAdded(ETome eTome, EStat obj)
 	{
-		Refresh();
+		dirty = true;
 	}
 
 	private void OnWeaponAdded(WeaponBase obj)
 	{
-		Refresh();
+		dirty = true;
+	}
+
+	// Several upgrades in one frame need one rebuild, not one each.
+	private void LateUpdate()
+	{
+		if (dirty) Refresh();
 	}
 }

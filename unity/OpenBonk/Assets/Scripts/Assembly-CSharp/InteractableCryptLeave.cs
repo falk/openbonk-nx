@@ -58,9 +58,6 @@ public class InteractableCryptLeave : BaseInteractable
 		RsgController.Instance.ClearMap();
 	}
 
-	private void Update()
-	{
-	}
 
 	private void ShowTime()
 	{

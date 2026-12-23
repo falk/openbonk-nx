@@ -1,3 +1,4 @@
+using Assets.Scripts.Actors.Enemies;
 using Assets.Scripts.Inventory__Items__Pickups.Weapons;
 using Assets.Scripts.Inventory__Items__Pickups.Weapons.Projectiles;
 using Assets.Scripts.Actors.Player;
@@ -21,8 +22,8 @@ public class ProjectileFirefield : ProjectileBase
 	{
 		if (firefield == null || MyPlayer.Instance == null || MyPlayer.Instance.playerRenderer == null) return false;
 		float radius = 4f * WeaponUtility.GetAttackSizeMultiplier(weaponBase);
-		transform.position -= MyPlayer.Instance.playerRenderer.transform.forward * (radius * 0.5f);
-		firefield.Set(transform.position, MyPlayer.Instance.GetFeetPosition(), radius, GetDuration(), 0f, weaponBase, damageSource);
+		tf.position -= MyPlayer.Instance.playerRenderer.transform.forward * (radius * 0.5f);
+		firefield.Set(tf.position, MyPlayer.Instance.GetFeetPosition(), radius, GetDuration(), 0f, weaponBase, damageSource);
 		return true;
 	}
 
@@ -48,6 +49,10 @@ public class ProjectileFirefield : ProjectileBase
 	}
 
 	protected override void StepMovement()
+	{
+	}
+
+	protected override void CheckSpawnCollision()
 	{
 	}
 

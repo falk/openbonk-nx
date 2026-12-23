@@ -1,3 +1,4 @@
+using Assets.Scripts.Actors.Enemies;
 using System.Collections.Generic;
 using Assets.Scripts.Actors.Player;
 using Assets.Scripts.Inventory__Items__Pickups.Weapons;
@@ -32,7 +33,7 @@ public class ProjectileAxe : ProjectileBase
 
 	private float nextCheckDamageTime;
 
-	private static Dictionary<Collider, int> numTimesEnemiesHitThisTick = new Dictionary<Collider, int>();
+	private static Dictionary<Enemy, int> numTimesEnemiesHitThisTick = new Dictionary<Enemy, int>(RefEq<Enemy>.I);
 
 	private static bool hasDamage;
 
@@ -54,17 +55,17 @@ public class ProjectileAxe : ProjectileBase
 		}
 		if (MyPlayer.Instance == null || MyPlayer.Instance.playerRenderer == null) return false;
 		Vector3 spread = Quaternion.Euler(0f, GetAngle(projectileIndex, WeaponUtility.GetAttackQuantity(weaponBase)), 0f) * Vector3.forward;
-		transform.SetParent(MyPlayer.Instance.playerRenderer.transform);
-		transform.localRotation = Quaternion.LookRotation(spread);
-		transform.SetParent(null);
+		tf.SetParent(MyPlayer.Instance.playerRenderer.transform);
+		tf.localRotation = Quaternion.LookRotation(spread);
+		tf.SetParent(null);
 		forwardOffset = 3.4f + projectileRadius * 1.1f;
-		transform.position = MyPlayer.Instance.transform.position;
-		desiredPosition = transform.position + transform.forward * forwardOffset;
+		tf.position = MyPlayer.Instance.tf.position;
+		desiredPosition = tf.position + tf.forward * forwardOffset;
 		moveTimer = 0f;
-		startPosition = transform.position;
+		startPosition = tf.position;
 		nextCheckDamageTime = 0f;
-		if (GameManager.Instance != null && Physics.RaycastNonAlloc(transform.position, transform.forward, _raycastHitBuffer, forwardOffset, GameManager.Instance.whatIsGroundAndObjects, QueryTriggerInteraction.Ignore) > 0)
-			desiredPosition = _raycastHitBuffer[0].point - transform.forward * projectileRadius;
+		if (GameManager.Instance != null && Physics.RaycastNonAlloc(tf.position, tf.forward, _raycastHitBuffer, forwardOffset, GameManager.Instance.whatIsGroundAndObjects, QueryTriggerInteraction.Ignore) > 0)
+			desiredPosition = _raycastHitBuffer[0].point - tf.forward * projectileRadius;
 		numTimesEnemiesHitThisTick.Clear();
 		return true;
 	}
@@ -78,7 +79,7 @@ public class ProjectileAxe : ProjectileBase
 
 	protected override Vector3 GetMovementDirection()
 	{
-		return transform.forward;
+		return tf.forward;
 	}
 
 	protected override void MyFixedUpdate()
@@ -95,13 +96,13 @@ public class ProjectileAxe : ProjectileBase
 	{
 		if (nextCheckDamageTime > MyTime.time) return;
 		nextCheckDamageTime = MyTime.time + collisionCooldown;
-		Vector3 position = moveTimer < 1f ? Vector3.Lerp(startPosition, desiredPosition, UnityEngine.UIElements.Experimental.Easing.InOutCirc(moveTimer)) : transform.position;
-		int count = EnemyTargeting.GetEnemiesInRadiusSafe(this, position, projectileRadius, out Collider[] enemies);
+		Vector3 position = moveTimer < 1f ? Vector3.Lerp(startPosition, desiredPosition, UnityEngine.UIElements.Experimental.Easing.InOutCirc(moveTimer)) : tf.position;
+		int count = EnemyTargeting.Query(qh, position, projectileRadius);
 		for (int i = 0; i < count; i++)
 		{
-			Collider collider = enemies[i];
-			numTimesEnemiesHitThisTick.TryGetValue(collider, out int hits);
-			numTimesEnemiesHitThisTick[collider] = hits + 1;
+			Enemy enemy = qh.en[i];
+			numTimesEnemiesHitThisTick.TryGetValue(enemy, out int hits);
+			numTimesEnemiesHitThisTick[enemy] = hits + 1;
 			hasDamage = true;
 		}
 	}
@@ -111,17 +112,18 @@ public class ProjectileAxe : ProjectileBase
 		if (!hasDamage) return;
 		hasDamage = false;
 		int effectIndex = 0;
+		Vector3 playerPosition = MyPlayer.Instance.tf.position;
 		foreach (var entry in numTimesEnemiesHitThisTick)
 		{
-			if (!EnemyManager.Instance.GetEnemy(entry.Key, out var enemy)) continue;
-			Vector3 direction = enemy.transform.position - MyPlayer.Instance.transform.position;
+			Enemy enemy = entry.Key;
+			if (enemy.IsDeadOrDyingNextFrame()) continue;
+			Vector3 direction = enemy.GetCenterPosition() - playerPosition;
 			direction.y = 0f;
 			var damage = WeaponUtility.GetDamageContainer(weaponBase, null, enemy, direction);
 			damage.damage *= entry.Value;
 			enemy.DamageFromPlayerWeapon(damage);
 			damageThisTick += damage.damage;
-			if (effectIndex < 5 && EffectManager.Instance != null)
-				EffectManager.Instance.EnemyHitEffect(entry.Key.ClosestPoint(transform.position), direction, enemy != null, weaponBase.weaponData.eWeapon, null, effectIndex == 0);
+			if (effectIndex < 5) EffectManager.Instance.HitFx(enemy, tf.position, direction, weaponBase.weaponData.eWeapon, effectIndex == 0);
 			effectIndex++;
 		}
 		numTimesEnemiesHitThisTick.Clear();
@@ -131,7 +133,7 @@ public class ProjectileAxe : ProjectileBase
 	{
 		if (moveTimer >= 1f) return;
 		moveTimer = Mathf.Min(1f, moveTimer + MyTime.deltaTime / moveTime);
-		transform.position = Vector3.Lerp(startPosition, desiredPosition, UnityEngine.UIElements.Experimental.Easing.InOutCirc(moveTimer));
+		tf.position = Vector3.Lerp(startPosition, desiredPosition, UnityEngine.UIElements.Experimental.Easing.InOutCirc(moveTimer));
 	}
 
 	protected override void FindMovementDirection()

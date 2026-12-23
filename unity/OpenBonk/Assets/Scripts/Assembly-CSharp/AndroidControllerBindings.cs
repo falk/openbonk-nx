@@ -75,6 +75,14 @@ public static class AndroidControllerBindings
     private static readonly string[] Actions = { "Jump", "Interact", "Slide", "Aim", "QuickReset", "MapOverlay", "Wallrun" };
     private static readonly Dictionary<string, int> Overrides = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
     private static bool loaded;
+    internal static int Version { get; private set; }
+    // One entry per action in the order of Actions; -1 means no override.
+    internal static int Fill(int[] buttons)
+    {
+        Load();
+        for (int i = 0; i < Actions.Length; i++) buttons[i] = Overrides.TryGetValue(Actions[i], out int button) ? button : -1;
+        return Version;
+    }
     public static bool IsListening { get; internal set; }
 
     private static string Canonical(string action)
@@ -88,6 +96,7 @@ public static class AndroidControllerBindings
     {
         if (loaded) return;
         loaded = true;
+        Version++;
         foreach (string action in Actions)
         {
             int button = PlayerPrefs.GetInt(Prefix + action, -1);
@@ -118,6 +127,7 @@ public static class AndroidControllerBindings
             PlayerPrefs.SetInt(Prefix + other, replacement);
         }
         Overrides[key] = button;
+        Version++;
         PlayerPrefs.SetInt(Prefix + key, button); PlayerPrefs.Save();
         KeyListener.A_MapChanged?.Invoke();
         return true;
@@ -144,7 +154,7 @@ public static class AndroidControllerBindings
 
     public static void Reset()
     {
-        Load(); Overrides.Clear();
+        Load(); Overrides.Clear(); Version++;
         foreach (string action in Actions) PlayerPrefs.DeleteKey(Prefix + action);
         PlayerPrefs.Save();
         KeyListener.A_MapChanged?.Invoke();

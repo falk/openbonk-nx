@@ -1,3 +1,4 @@
+using Assets.Scripts.Actors.Enemies;
 using System.Collections.Generic;
 using Assets.Scripts.Actors;
 using Assets.Scripts.Actors.Player;
@@ -32,11 +33,11 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Weapons.Projectiles
 		{
 			if (weaponBase == null || weaponBase.weaponData == null || weaponAttack == null || MyPlayer.Instance == null || MyPlayer.Instance.playerRenderer == null) return false;
 			forwardOffset = weaponBase.weaponData.spawnOffset.z * WeaponUtility.GetAttackSizeMultiplier(weaponBase);
-			var target = EnemyTargeting.GetEnemy(transform.position, forwardOffset + projectileDistance, projectileIndex, weaponBase.weaponData.useVision, null);
+			var target = EnemyTargeting.GetEnemy(tf.position, forwardOffset + projectileDistance, projectileIndex, weaponBase.weaponData.useVision, null);
 			attackDir = MyPlayer.Instance.playerRenderer.transform.forward;
-			if (target != null) attackDir = (target.GetFeetPosition() + Vector3.up * (MyPlayer.Instance.height * .5f) - MyPlayer.Instance.transform.position).normalized;
-			transform.position = MyPlayer.Instance.transform.position + attackDir * forwardOffset + Vector3.up * weaponBase.weaponData.spawnOffset.y;
-			if (attackDir != Vector3.zero) transform.rotation = Quaternion.LookRotation(attackDir);
+			if (target != null) attackDir = (target.GetFeetPosition() + Vector3.up * (MyPlayer.Instance.height * .5f) - MyPlayer.Instance.tf.position).normalized;
+			tf.position = MyPlayer.Instance.tf.position + attackDir * forwardOffset + Vector3.up * weaponBase.weaponData.spawnOffset.y;
+			if (attackDir != Vector3.zero) tf.rotation = Quaternion.LookRotation(attackDir);
 			CheckZone(weaponBase, projectileRadius, weaponAttack.prefabHit);
 			useAudio = true;
 			return true;
@@ -46,8 +47,8 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Weapons.Projectiles
 		{
 			if (weaponBase == null || GameManager.Instance == null || EnemyManager.Instance == null || MyPlayer.Instance == null) return;
 			float size = WeaponUtility.GetAttackSizeMultiplier(weaponBase);
-			Vector3 forward = transform.forward;
-			Vector3 origin = transform.position + forward * (colliderOffset.z * size - radius * 2f);
+			Vector3 forward = tf.forward;
+			Vector3 origin = tf.position + forward * (colliderOffset.z * size - radius * 2f);
 			effectHits.Clear();
 			bool scheduleEffect = hitEffect != null;
 			int count = Physics.SphereCastNonAlloc(origin, radius, forward, sphereHits, projectileDistance * size, GameManager.Instance.whatIsEnemy, QueryTriggerInteraction.Collide);
@@ -65,13 +66,13 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Weapons.Projectiles
 				}
 				else
 				{
-					Vector3 direction = (enemy.GetCenterPosition() - MyPlayer.Instance.transform.position).normalized;
+					Vector3 direction = (enemy.GetCenterPosition() - MyPlayer.Instance.tf.position).normalized;
 					var dc = WeaponUtility.GetDamageContainer(weaponBase, this, enemy, direction);
 					enemy.DamageFromPlayerWeapon(dc);
 					effectDirection = dc.direction;
 				}
 				if (effectHits.Count >= 10) continue;
-				effectHits.Add(new MeleeHit(hit.ClosestPoint(transform.position), effectDirection));
+				effectHits.Add(new MeleeHit(hit.ClosestPoint(tf.position), effectDirection));
 				if (scheduleEffect) { Invoke(nameof(SpawnEffect), .1f); scheduleEffect = false; }
 			}
 		}
@@ -90,7 +91,7 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Weapons.Projectiles
 		protected override void MyUpdate()
 		{
 			if (MyPlayer.Instance != null && weaponBase != null && weaponBase.weaponData != null)
-				transform.position = MyPlayer.Instance.transform.position + attackDir * forwardOffset + Vector3.up * weaponBase.weaponData.spawnOffset.y;
+				tf.position = MyPlayer.Instance.tf.position + attackDir * forwardOffset + Vector3.up * weaponBase.weaponData.spawnOffset.y;
 		}
 		protected override void FindMovementDirection() { }
 		private float GetRadius() { return projectileRadius; }

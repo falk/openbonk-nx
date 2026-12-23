@@ -17,6 +17,8 @@ namespace Assets.Scripts.Inventory__Items__Pickups.AbilitiesPassive.Implementati
 {
 	public class PassiveAbilityPlague : PassiveAbility
 	{
+		private static readonly EnemyHits qh = new EnemyHits();
+
 		private int levelsPerStack = 5;
 
 		private float radius = 4f;
@@ -47,10 +49,10 @@ namespace Assets.Scripts.Inventory__Items__Pickups.AbilitiesPassive.Implementati
 			int stacks = Mathf.FloorToInt((float)MyPlayer.Instance.inventory.GetCharacterLevel() / levelsPerStack) + 1;
 			Vector3 center = enemy.GetCenterPosition();
 			float size = PlayerStats.GetStat(EStat.SizeMultiplier);
-			int count = EnemyTargeting.GetEnemiesInRadiusSafe(this, center, radius * size, out Collider[] targets);
+			int count = EnemyTargeting.Query(qh, center, radius * size);
 			for (int i = 0; i < count; i++)
-				if (EnemyManager.Instance.GetEnemy(targets[i], out Enemy target))
-					target.AddDebuff(EDebuff.Poison, null, duration, stacks);
+				if (!qh.en[i].IsDeadOrDyingNextFrame())
+					qh.en[i].AddDebuff(EDebuff.Poison, null, duration, stacks);
 			GameObject effect = PoolManager.Instance != null && PoolManager.Instance.poisonPool != null ? PoolManager.Instance.poisonPool.Get() : null;
 			if (effect != null) { effect.transform.position = center; effect.transform.localScale = Vector3.one * (2f * size); }
 		}

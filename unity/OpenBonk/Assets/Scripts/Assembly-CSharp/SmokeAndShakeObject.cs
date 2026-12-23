@@ -1,5 +1,6 @@
 using System;
 using UnityEngine;
+using Assets.Scripts.Objects.Pooling;
 using Assets.Scripts.Utility;
 
 public class SmokeAndShakeObject : MonoBehaviour
@@ -19,10 +20,12 @@ public class SmokeAndShakeObject : MonoBehaviour
 
 	private void OnCollisionEnter(Collision other)
 	{
-		if (other == null || other.gameObject.layer == LayerMask.NameToLayer("Player") || readyAtTime > MyTime.time || other.relativeVelocity.magnitude < minSpeed || other.contactCount == 0) return;
+		if (other == null || readyAtTime > MyTime.time || other.gameObject.layer == Layers.Player || other.relativeVelocity.magnitude < minSpeed || other.contactCount == 0) return;
 		var contact = other.GetContact(0);
 		if (EffectManager.Instance == null || EffectManager.Instance.smokeHit == null) return;
-		Instantiate(EffectManager.Instance.smokeHit, contact.point, Quaternion.LookRotation(contact.normal));
+		GameObject smoke = PoolManager.Instance?.GetSmokeHit(EffectManager.Instance.smokeHit);
+		if (smoke == null) return;
+		smoke.transform.SetPositionAndRotation(contact.point, Quaternion.LookRotation(contact.normal));
 		readyAtTime = MyTime.time + .5f;
 	}
 }

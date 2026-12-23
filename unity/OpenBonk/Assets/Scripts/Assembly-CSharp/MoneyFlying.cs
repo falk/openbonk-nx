@@ -35,11 +35,14 @@ public class MoneyFlying : MonoBehaviour
 	private float rndTime;
 
 	private Vector3 lastPosition;
+	private Vector3 position;
+	private Transform tf;
 
 	public void Set(int value, Vector3 pos)
 	{
 		gameObject.SetActive(true);
-		transform.position = lastPosition = pos;
+		if (tf is null) tf = transform;
+		tf.position = position = lastPosition = pos;
 		this.value = value;
 		pickedUp = false;
 		speed = -20f;
@@ -71,7 +74,7 @@ public class MoneyFlying : MonoBehaviour
 	private void Update()
 	{
 		if (target == null || pickedUp) return;
-		Vector3 pos = transform.position;
+		Vector3 pos = position;
 		lastPosition = pos;
 		float myDt = MyTime.deltaTime;
 		pos += (target.position - pos).normalized * (myDt * speed);
@@ -86,14 +89,14 @@ public class MoneyFlying : MonoBehaviour
 			rndSpeed = Mathf.Lerp(rndMaxSpeed, 0f, eased);
 			pos += randomDir * (rndSpeed * myDt);
 		}
-		transform.position = pos;
+		tf.position = position = pos;
 	}
 
 	private void FixedUpdate()
 	{
 		if (pickedUp || target == null) return;
 		float thresh = MyTime.timeScale > 10f ? 2f : 0.25f;
-		if (DistanceSqrPointToSegment(target.position, lastPosition, transform.position) <= thresh * thresh) Pickup();
+		if (DistanceSqrPointToSegment(target.position, lastPosition, position) <= thresh * thresh) Pickup();
 	}
 
 	private static float DistanceSqrPointToSegment(Vector3 p, Vector3 a, Vector3 b)

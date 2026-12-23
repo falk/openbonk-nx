@@ -1,3 +1,4 @@
+using Assets.Scripts.Actors.Enemies;
 using System;
 using Assets.Scripts.Inventory__Items__Pickups.Weapons.Projectiles;
 using Assets.Scripts.Inventory__Items__Pickups.Weapons;
@@ -34,37 +35,47 @@ public class ProjectileDice : ProjectileBasic
 	protected override bool TryInit(int projectileIndex)
 	{
 		currentTarget = null;
-		var target = EnemyTargeting.GetEnemy(transform.position, WeaponUtility.GetWeaponRange(weaponBase), projectileIndex, weaponBase.weaponData.useVision, null);
+		var target = EnemyTargeting.GetEnemy(tf.position, WeaponUtility.GetWeaponRange(weaponBase), projectileIndex, weaponBase.weaponData.useVision, null);
 		if (target == null) return false;
-		direction = (target.GetCenterPosition() - transform.position).normalized;
+		direction = (target.GetCenterPosition() - tf.position).normalized;
 		if (rotator != null) rotator.FindNewRotation();
 		diceRoll = global::Utility.MyRandom.random.Next(1, 7);
-		if (transform.localScale.x > maxScale) transform.localScale = Vector3.one * maxScale;
+		if (tf.localScale.x > maxScale) tf.localScale = Vector3.one * maxScale;
 		return true;
 	}
 
 	protected override bool CheckCollision(Collider collider, Vector3 normal)
 	{
-		if (collider == null || GameManager.Instance == null || (GameManager.Instance.whatIsProjectileRaycast.value & (1 << collider.gameObject.layer)) == 0) return false;
-		Hitscan(collider);
+		return (object)collider != null && Explode(collider.gameObject.layer);
+	}
+
+	protected override bool CollideEnemy(Enemy enemy)
+	{
+		return Explode(Layers.Enemy);
+	}
+
+	private bool Explode(int layer)
+	{
+		if ((GameManager.Instance.whatIsProjectileRaycast.value & (1 << layer)) == 0) return false;
+		Hitscan();
 		ProjectileDone();
 		return true;
 	}
 
-	private void Hitscan(Collider collider)
+	private void Hitscan()
 	{
 		float damage = diceRoll + weaponBase.GetValue(EStat.DamageMultiplier);
 		float radius = explosionRadius * WeaponUtility.GetAttackSizeMultiplier(weaponBase);
-		int count = EnemyTargeting.GetEnemiesInRadiusSafe(this, transform.position, radius, out Collider[] colliders);
+		int count = EnemyTargeting.Query(qh, tf.position, radius);
 		bool firstHit = true;
 		for (int i = 0; i < count; i++)
 		{
-			if (!EnemyManager.Instance.GetEnemy(colliders[i], out var enemy)) continue;
-			Vector3 hitDirection = (enemy.GetCenterPosition() - MyPlayer.Instance.transform.position).normalized;
+			Enemy enemy = qh.en[i]; if (enemy.IsDeadOrDyingNextFrame()) continue;
+			Vector3 hitDirection = (enemy.GetCenterPosition() - MyPlayer.Instance.tf.position).normalized;
 			var damageContainer = WeaponUtility.GetDamageContainer(weaponBase, null, enemy, hitDirection, damage);
 			damageContainer.element = EElement.Neutral;
 			enemy.DamageFromPlayerWeapon(damageContainer);
-			weaponAttack.ProjectileHit(colliders[i].ClosestPoint(transform.position), damageContainer.direction, true, firstHit);
+			weaponAttack.HitFx(enemy, tf.position, damageContainer.direction, firstHit);
 			firstHit = false;
 		}
 		EWeapon weapon = weaponBase.weaponData.eWeapon;
@@ -75,7 +86,7 @@ public class ProjectileDice : ProjectileBasic
 			if (PoolManager.Instance != null)
 			{
 				GameObject effect = PoolManager.Instance.GetProjectileDoneFx(diceRoll == 6 ? explosionFxName6 : explosionFxName, diceRoll == 6 ? diceFx6 : diceFx);
-				if (effect != null) effect.transform.position = transform.position;
+				if (effect != null) effect.transform.position = tf.position;
 			}
 		}
 		if (diceRoll == 6) A_RollSix?.Invoke();

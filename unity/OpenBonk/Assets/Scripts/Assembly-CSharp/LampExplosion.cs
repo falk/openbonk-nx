@@ -6,7 +6,4 @@ public class LampExplosion : MonoBehaviour
 	{
 	}
 
-	private void Update()
-	{
-	}
 }

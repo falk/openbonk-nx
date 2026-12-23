@@ -38,9 +38,6 @@ namespace RetroArsenal
 		{
 		}
 
-		private void Update()
-		{
-		}
 
 		private void CheckKeyCode(KeyCode keyCode, ref bool guiHide, string canvasName)
 		{

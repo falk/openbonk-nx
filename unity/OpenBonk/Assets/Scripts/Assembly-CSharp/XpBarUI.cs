@@ -20,11 +20,13 @@ public class XpBarUI : MonoBehaviour
 	private Material defaultMaterial;
 
 	private float desiredRatio;
+	private Transform barTf;
+	private float barX;
 
 	private void Awake()
 	{
 		SetLevelText(0);
-		if (xpBar != null) { defaultColor = xpBar.color; defaultMaterial = xpBar.material; }
+		if (xpBar != null) { defaultColor = xpBar.color; defaultMaterial = xpBar.material; barTf = xpBar.transform; barX = barTf.localScale.x; HudCanvas.Split(xpBar); }
 		PlayerXp.A_XpAdded += OnXpIncrease;
 		PlayerXp.A_LevelUp += OnLevelUp;
 		LevelupScreen.A_LevelupEnabled += OnLevelupShow;
@@ -75,9 +77,12 @@ public class XpBarUI : MonoBehaviour
 
 	private void Update()
 	{
-		if (xpBar == null) return;
-		Vector3 target = new Vector3(LevelupScreen.isLevelingUp ? 1f : desiredRatio, 1f, 1f);
-		xpBar.transform.localScale = Vector3.Lerp(xpBar.transform.localScale, target, Time.deltaTime * 8f);
+		if (barTf is null) return;
+		float target = LevelupScreen.isLevelingUp ? 1f : desiredRatio;
+		if (barX == target) return;
+		barX = Mathf.Lerp(barX, target, Time.deltaTime * 8f);
+		if (Mathf.Abs(barX - target) < 1e-4f) barX = target;
+		barTf.localScale = new Vector3(barX, 1f, 1f);
 	}
 
 	private void OnLevelUp(int level)
@@ -94,6 +99,7 @@ public class XpBarUI : MonoBehaviour
 	{
 		if (xpBar == null) return;
 		xpBar.material = defaultMaterial;
-		xpBar.transform.localScale = new Vector3(0f, 1f, 1f);
+		barX = 0f;
+		barTf.localScale = new Vector3(0f, 1f, 1f);
 	}
 }

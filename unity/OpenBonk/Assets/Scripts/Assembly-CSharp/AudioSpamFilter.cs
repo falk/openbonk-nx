@@ -31,6 +31,8 @@ public class AudioSpamFilter : MonoBehaviour
 
 	public float overrideMinInterval;
 
+	public static bool IsMuted(string id) => spamFilter.TryGetValue(id, out SpamFilterContainer entry) && entry.unmuteTime > MyTime.time;
+
 	public void OnEnable()
 	{
 		if (!isStringInit) { isStringInit = true; id = gameObject.name; }

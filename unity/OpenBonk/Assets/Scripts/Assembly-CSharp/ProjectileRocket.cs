@@ -17,9 +17,9 @@ public class ProjectileRocket : ProjectileBase
 	protected override bool TryInit(int projectileIndex)
 	{
 		if (rocket == null || weaponBase == null || weaponBase.weaponData == null) return false;
-		Enemy target = EnemyTargeting.GetEnemy(transform.position, WeaponUtility.GetWeaponRange(weaponBase), projectileIndex, weaponBase.weaponData.useVision, null);
+		Enemy target = EnemyTargeting.GetEnemy(tf.position, WeaponUtility.GetWeaponRange(weaponBase), projectileIndex, weaponBase.weaponData.useVision, null);
 		if (target == null) return false;
-		rocket.Set(transform.position, 0f, 0f, weaponBase, false, damageSource);
+		rocket.Set(tf.position, 0f, 0f, weaponBase, false, damageSource);
 		rocket.SetTarget(target);
 		return true;
 	}

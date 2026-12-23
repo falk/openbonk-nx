@@ -28,7 +28,4 @@ public class CameraFollowBean : MonoBehaviour
 
 	public GameObject ragdoll;
 
-	private void Update()
-	{
-	}
 }

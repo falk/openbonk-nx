@@ -45,7 +45,7 @@ public class ProjectileMelee : ProjectileBase
 
 	protected override Vector3 GetMovementDirection()
 	{
-		return transform.forward;
+		return tf.forward;
 	}
 
 	protected override void MyFixedUpdate()
@@ -54,10 +54,10 @@ public class ProjectileMelee : ProjectileBase
 
 	protected override void MyUpdate()
 	{
-		Transform player = MyPlayer.Instance.transform;
+		Transform player = MyPlayer.Instance.tf;
 		Transform renderer = MyPlayer.Instance.playerRenderer.transform;
-		transform.position = player.position + renderer.forward * forwardOffset + Vector3.up * weaponBase.weaponData.spawnOffset.y;
-		transform.rotation = renderer.rotation;
+		tf.position = player.position + renderer.forward * forwardOffset + Vector3.up * weaponBase.weaponData.spawnOffset.y;
+		tf.rotation = renderer.rotation;
 	}
 
 	protected override void FindMovementDirection()
@@ -67,18 +67,18 @@ public class ProjectileMelee : ProjectileBase
 	public void CheckZone(WeaponBase weaponBase, float radius, GameObject hitEffect = null)
 	{
 		effectHits = new List<MeleeHit>();
-		int count = EnemyTargeting.GetEnemiesInRadiusSafe(this, transform.position, radius, out Collider[] colliders);
+		int count = EnemyTargeting.Query(qh, tf.position, radius);
 		bool scheduledEffect = false;
 		OpenBonkChainsaw.Is(weaponBase, out var chainsaw);
 		for (int i = 0; i < count; i++)
 		{
-			Collider collider = colliders[i];
-			if (!EnemyManager.Instance.GetEnemy(collider, out var enemy)) continue;
-			Vector3 direction = (enemy.GetCenterPosition() - MyPlayer.Instance.transform.position).normalized;
+			Enemy enemy = qh.en[i];
+			if (enemy.IsDeadOrDyingNextFrame()) continue;
+			Vector3 direction = (enemy.GetCenterPosition() - MyPlayer.Instance.tf.position).normalized;
 			var damage = WeaponUtility.GetDamageContainer(weaponBase, this, enemy, direction);
 			enemy.DamageFromPlayerWeapon(damage);
 			if (chainsaw != null) OpenBonkChainsaw.Hit(chainsaw, enemy, damage);
-			effectHits.Add(new MeleeHit(collider.ClosestPoint(transform.position), damage.direction));
+			effectHits.Add(new MeleeHit(enemy.collider.ClosestPoint(tf.position), damage.direction));
 			if (hitEffect != null && !scheduledEffect)
 			{
 				Invoke(nameof(SpawnEffect), 0.1f);

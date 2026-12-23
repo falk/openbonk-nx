@@ -12,6 +12,11 @@ using UnityEngine.Pool;
 
 public class ItemProjectile : MonoBehaviour
 {
+	private static readonly EnemyHits qh = new EnemyHits();
+	private Transform tf;
+	private GameObject go;
+	private bool live;
+
 	public bool ignoreGroundCollision;
 
 	public float projectileSpeed = 0.5f;
@@ -59,7 +64,13 @@ public class ItemProjectile : MonoBehaviour
 	public void Set(Vector3 pos, float damage, float procCoefficient, string damageSource, ObjectPool<GameObject> projectilePool, int projectileIndex, int totalProjectiles, float duration, float range)
 	{
 		this.damageSource = damageSource;
-		gameObject.SetActive(true);
+		if ((object)tf == null)
+		{
+			tf = transform;
+			go = gameObject;
+		}
+		live = true;
+		if (!go.activeSelf) go.SetActive(true);
 		this.damage = damage;
 		this.projectilePool = projectilePool;
 		this.projectileIndex = projectileIndex;
@@ -68,7 +79,7 @@ public class ItemProjectile : MonoBehaviour
 		float speed = PlayerStats.GetStat(EStat.ProjectileSpeedMultiplier);
 		finalProjectileSpeed = projectileSpeed * speed;
 		upTime = 0.5f / speed;
-		transform.position = pos;
+		tf.position = pos;
 		spawnedAtTime = MyTime.time;
 		expirationTime = spawnedAtTime + duration * PlayerStats.GetStat(EStat.DurationMultiplier);
 		CheckSpawnCollision();
@@ -105,8 +116,8 @@ public class ItemProjectile : MonoBehaviour
 		if (targetEnemy != null)
 		{
 			float rise = 1f - Mathf.Clamp01((MyTime.time - spawnedAtTime) / upTime);
-			Vector3 desired = (targetEnemy.GetCenterPosition() - transform.position).normalized;
-			currentDir = Vector3.Lerp(currentDir, desired, Time.fixedDeltaTime * 10f * finalProjectileSpeed);
+			Vector3 desired = (targetEnemy.GetCenterPosition() - tf.position).normalized;
+			currentDir = Vector3.Lerp(currentDir, desired, MyTime.engineFixedDelta * 10f * finalProjectileSpeed);
 			lastDirection = Vector3.Lerp(currentDir, startDirection, rise).normalized;
 		}
 		return lastDirection;
@@ -118,58 +129,61 @@ public class ItemProjectile : MonoBehaviour
 		nextFindTime = MyTime.time + 0.5f;
 		if (GameManager.Instance != null && EnemyManager.Instance != null)
 		{
-			targetEnemy = EnemyTargeting.GetRandomEnemyInRadius(transform.position, range * 0.5f, projectileIndex == 0, null);
+			targetEnemy = EnemyTargeting.GetRandomEnemyInRadius(tf.position, range * 0.5f, projectileIndex == 0, null);
 			if (targetEnemy == null)
-				targetEnemy = EnemyTargeting.GetRandomEnemyInRadius(transform.position, range * 0.5f, projectileIndex == 0, null);
+				targetEnemy = EnemyTargeting.GetRandomEnemyInRadius(tf.position, range * 0.5f, projectileIndex == 0, null);
 		}
 		if (targetEnemy == null && MyPlayer.Instance != null)
-			lastDirection = (MyPlayer.Instance.transform.position + Random.insideUnitSphere * 8f - transform.position).normalized;
+			lastDirection = (MyPlayer.Instance.tf.position + Random.insideUnitSphere * 8f - tf.position).normalized;
 	}
 
 	protected virtual void StepAttackMovement()
 	{
 		if (GameManager.Instance == null) return;
-		int count = EnemyTargeting.GetEnemiesInRadiusSafe(this, transform.position, projectileRadius, out Collider[] nearby);
+		int count = EnemyTargeting.Query(qh, tf.position, projectileRadius);
 		bool collided = false;
 		for (int i = 0; i < count; i++)
 		{
 			// The original checks the first overlap on every iteration.
-			collided = CheckCollision(nearby[0], Vector3.zero);
-			if (!gameObject.activeSelf) return;
+			collided = HitEnemy(qh.en[0]);
+			if (!live) return;
+			if (!collided) break;
 		}
 		Vector3 direction = GetMovementDirection().normalized;
-		if (!collided && direction != Vector3.zero && Physics.SphereCastNonAlloc(transform.position, projectileRadius,
+		if (!collided && direction != Vector3.zero && Physics.SphereCastNonAlloc(tf.position, projectileRadius,
 			direction, raycastBuffer, finalProjectileSpeed, GameManager.Instance.whatIsProjectileRaycast,
 			QueryTriggerInteraction.Ignore) > 0)
 		{
 			CheckCollision(raycastBuffer[0].collider, raycastBuffer[0].normal);
-			if (!gameObject.activeSelf) return;
+			if (!live) return;
 		}
-		if (direction != Vector3.zero) transform.rotation = Quaternion.LookRotation(direction);
-		transform.position += direction * finalProjectileSpeed;
+		if (direction != Vector3.zero) tf.rotation = Quaternion.LookRotation(direction);
+		tf.position += direction * finalProjectileSpeed;
 	}
 
 	protected virtual void CheckSpawnCollision()
 	{
-		if (GameManager.Instance != null && EnemyTargeting.GetEnemiesInRadiusSafe(this, transform.position, projectileRadius, out Collider[] nearby) > 0)
-			CheckCollision(nearby[0], Vector3.zero);
+		if (GameManager.Instance != null && EnemyTargeting.Query(qh, tf.position, projectileRadius) > 0)
+			HitEnemy(qh.en[0]);
 	}
 
 	protected virtual bool CheckCollision(Collider collider, Vector3 normal)
 	{
-		if (!gameObject.activeSelf || collider == null) return false;
+		if (!live || collider == null) return false;
 		int layer = collider.gameObject.layer;
-		if (!ignoreGroundCollision && (layer == LayerMask.NameToLayer("Ground") || layer == LayerMask.NameToLayer("Object")))
+		if (!ignoreGroundCollision && (layer == Layers.Ground || layer == Layers.Object))
 		{
 			ProjectileDone();
 			return true;
 		}
-		return layer == LayerMask.NameToLayer("Enemy") && HitEnemy(collider, normal);
+		if (layer != Layers.Enemy) return false;
+		EnemyManager.Instance.GetEnemy(collider, out Enemy enemy);
+		return HitEnemy(enemy);
 	}
 
-	private bool HitEnemy(Collider collider, Vector3 normal)
+	private bool HitEnemy(Enemy enemy)
 	{
-		if (EnemyManager.Instance == null || !EnemyManager.Instance.GetEnemy(collider, out Enemy enemy) || enemy == null || enemy.IsDead()) return false;
+		if (EnemyManager.Instance == null || (object)enemy == null || enemy.IsDeadOrDyingNextFrame()) return false;
 		reuseDc = WeaponUtility.GetDamageContainer(reuseDc, damage, procCoefficient, damageSource, currentDir, enemy);
 		enemy.DamageFromPlayerOther(reuseDc);
 		ProjectileDone();
@@ -183,15 +197,16 @@ public class ItemProjectile : MonoBehaviour
 
 	private void CheckTimeout()
 	{
-		if (gameObject.activeInHierarchy && MyTime.time >= expirationTime) ProjectileDone();
+		if (live && MyTime.time >= expirationTime) ProjectileDone();
 	}
 
 	protected virtual void ProjectileDone()
 	{
-		if (!gameObject.activeSelf) return;
+		if (!live) return;
+		live = false;
 		if (EffectManager.Instance != null && PoolManager.Instance != null)
-			EffectManager.Instance.EnemyHitEffect(transform.position, GetMovementDirection(), true, damageSource, null, true);
-		gameObject.SetActive(false);
-		if (projectilePool != null) projectilePool.Release(gameObject);
+			EffectManager.Instance.EnemyHitEffect(tf.position, GetMovementDirection(), true, damageSource, null, true);
+		if (projectilePool == null) go.SetActive(false);
+		else projectilePool.Release(go);
 	}
 }

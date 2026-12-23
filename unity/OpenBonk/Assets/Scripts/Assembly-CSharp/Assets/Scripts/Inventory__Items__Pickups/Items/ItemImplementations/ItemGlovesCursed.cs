@@ -12,6 +12,8 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Items.ItemImplementations
 {
 	public class ItemGlovesCursed : ItemBase
 	{
+		private static readonly EnemyHits qh = new EnemyHits();
+
 		public float procChancePerAmount = .05f;
 
 		private float procChance;
@@ -50,20 +52,20 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Items.ItemImplementations
 		{
 			if (numProcsThisTick >= maxProcsPerTick || !ItemUtility.TryProc(dc.procCoefficient, procChance)) return;
 			numProcsThisTick++;
-			int count = EnemyTargeting.GetEnemiesInRadiusSafe(this, dc.enemy.transform.position, baseRadius, out Collider[] targets);
+			int count = EnemyTargeting.Query(qh, dc.enemy.GetCenterPosition(), baseRadius);
 			if (count <= 0) return;
 			reuseDc = WeaponUtility.GetDamageContainer(reuseDc, GetDamage(), 0f, damageSource, Vector3.zero, dc.enemy);
 			float damage = reuseDc.damage;
 			for (int i = 0; i < count; i++)
 			{
-				if (!EnemyManager.Instance.GetEnemy(targets[i], out Enemy enemy)) continue;
+				Enemy enemy = qh.en[i]; if (enemy.IsDeadOrDyingNextFrame()) continue;
 				reuseDc.damage = damage;
 				reuseDc.enemy = enemy;
 				enemy.DamageFromPlayerOther(reuseDc);
 			}
 			if (fx == null) fx = Object.Instantiate(EffectManager.Instance.gloveCurse).GetComponent<EffectPlayer>();
 			fx.gameObject.SetActive(true);
-			fx.transform.position = dc.enemy.transform.position;
+			fx.transform.position = dc.enemy.GetCenterPosition();
 			fx.Play();
 		}
 

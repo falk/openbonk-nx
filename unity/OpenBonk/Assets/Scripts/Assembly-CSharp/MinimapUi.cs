@@ -16,11 +16,13 @@ public class MinimapUi : MonoBehaviour
 	private Color jammerColor;
 
 	private Color jammerColorClear;
+	private float lastRotation = float.NaN;
 
 	private void Awake()
 	{
 		if (SaveManager.Instance != null && SaveManager.Instance.config != null && SaveManager.Instance.config.cfGameSettings != null)
 			UpdateScale(SaveManager.Instance.config.cfGameSettings.minimap_size);
+		HudCanvas.Split(this);
 		jammerColor = jammer.color;
 		jammerColorClear = jammerColor;
 		jammerColorClear.a = 0f;
@@ -57,6 +59,8 @@ public class MinimapUi : MonoBehaviour
 
 	private void OnRotationUpdated(float y)
 	{
+		if (y == lastRotation) return;
+		lastRotation = y;
 		border.eulerAngles = new Vector3(0f, 0f, y);
 		foreach (Transform letter in directionLetters) letter.eulerAngles = Vector3.zero;
 	}

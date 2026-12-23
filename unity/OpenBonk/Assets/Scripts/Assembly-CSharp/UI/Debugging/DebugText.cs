@@ -11,9 +11,6 @@ namespace UI.Debugging
 
 		private static List<string> sortedKeys;
 
-		private void OnGUI()
-		{
-		}
 
 		public static void DebugValue(string key, string value, int priority = 0)
 		{

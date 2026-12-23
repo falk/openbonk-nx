@@ -33,6 +33,8 @@ public class DamageNumbersPlayRunner : MonoBehaviour
             pool.damageNumbersPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/GameObject/DamageNumbersNew.prefab");
             var canvas = new GameObject("numbers canvas", typeof(RectTransform), typeof(Canvas)); canvas.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace; pool.damageNumbersParent = canvas.transform;
             typeof(PoolManager).GetMethod("Start", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(pool, null);
+            // The one-mesh version has its own check; this one covers the text object it falls back to.
+            typeof(PoolManager).GetField("damageNumberBatchTried", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(pool, true);
             effects = state.AddComponent<EffectManager>(); EffectManager.Instance = effects;
             var camera = new GameObject("player camera"); camera.SetActive(false); PlayerCamera.Instance = camera.AddComponent<PlayerCamera>(); camera.transform.position = new Vector3(0, 2, -10);
             Require(DamageNumbers.FormatDamageNumber(9999f) == "9,999" && DamageNumbers.FormatDamageNumber(10000f) == "10K" && DamageNumbers.FormatDamageNumber(12500f) == "12.5K", "original formatting thresholds");

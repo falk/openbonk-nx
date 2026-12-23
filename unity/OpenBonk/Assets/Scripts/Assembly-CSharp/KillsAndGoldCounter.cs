@@ -36,6 +36,8 @@ public class KillsAndGoldCounter : MonoBehaviour
 	private void Awake()
 	{
 		ConfigureCounterLayout();
+		HudCanvas.Split(t_gold);
+		HudCanvas.Split(t_kills);
 		killsString = TrackStats.GetStatString(EMyStat.kills);
 		MyPlayer.A_PlayerInventoryInitialized += OnInventoryInitialized;
 		RunStats.A_StatChange += OnRunStatChanged;

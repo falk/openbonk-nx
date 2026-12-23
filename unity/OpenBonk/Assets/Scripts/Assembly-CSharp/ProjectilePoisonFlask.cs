@@ -1,3 +1,4 @@
+using Assets.Scripts.Utility;
 using Assets.Scripts.Inventory__Items__Pickups.Weapons.Projectiles;
 using Assets.Scripts.Inventory__Items__Pickups.Weapons;
 using Assets.Scripts.Actors.Enemies;
@@ -27,17 +28,17 @@ public class ProjectilePoisonFlask : ProjectileBase
 	{
 		if (effect == null || rb == null || MyPlayer.Instance == null || weaponBase?.weaponData == null) return false;
 		if (explosionSizeDefault == Vector3.zero) explosionSizeDefault = effect.transform.localScale;
-		transform.localScale = Vector3.one;
+		tf.localScale = Vector3.one;
 		projectileRadius = defaultProjectileRadius;
-		transform.position = MyPlayer.Instance.transform.position;
-		rb.MovePosition(MyPlayer.Instance.transform.position);
-		Enemy target = EnemyTargeting.GetEnemy(transform.position, WeaponUtility.GetWeaponRange(weaponBase), projectileIndex, weaponBase.weaponData.useVision, null);
+		tf.position = MyPlayer.Instance.tf.position;
+		rb.MovePosition(MyPlayer.Instance.tf.position);
+		Enemy target = EnemyTargeting.GetEnemy(tf.position, WeaponUtility.GetWeaponRange(weaponBase), projectileIndex, weaponBase.weaponData.useVision, null);
 		if (target == null || target.enemyMovement == null || target.enemyMovement.rb == null) return false;
 		float speed = GetSpeed();
 		if (speed <= 0f) return false;
-		float travelTime = Vector3.Distance(transform.position, target.GetCenterPosition()) / speed;
+		float travelTime = Vector3.Distance(tf.position, target.GetCenterPosition()) / speed;
 		Vector3 predicted = target.GetCenterPosition() + target.enemyMovement.rb.velocity * travelTime;
-		Vector3 displacement = predicted - transform.position;
+		Vector3 displacement = predicted - tf.position;
 		Vector3 horizontal = new Vector3(displacement.x, 0f, displacement.z);
 		float distance = horizontal.magnitude;
 		float gravity = Mathf.Abs(Physics.gravity.y);
@@ -55,20 +56,20 @@ public class ProjectilePoisonFlask : ProjectileBase
 
 	protected override void StepMovement()
 	{
-		int count = Physics.OverlapSphereNonAlloc(transform.position, projectileRadius, enemyCollidersBuffer);
+		int count = Physics.OverlapSphereNonAlloc(tf.position, projectileRadius, enemyCollidersBuffer);
 		bool hit = false;
 		for (int i = 0; i < count; i++)
 		{
 			if (CheckCollision(enemyCollidersBuffer[i], Vector3.zero)) { hit = true; break; }
 		}
-		if (!gameObject.activeInHierarchy) return;
+		if (!live) return;
 		Vector3 movement = GetMovementDirection().normalized;
-		projectileSpeed = rb.velocity.magnitude * Time.fixedDeltaTime;
-		if (!hit && Physics.SphereCastNonAlloc(transform.position, projectileRadius, movement, raycastBuffer, projectileSpeed, GameManager.Instance.whatIsProjectileRaycast, QueryTriggerInteraction.Ignore) > 0)
+		projectileSpeed = rb.velocity.magnitude * MyTime.engineFixedDelta;
+		if (!hit && Physics.SphereCastNonAlloc(tf.position, projectileRadius, movement, raycastBuffer, projectileSpeed, GameManager.Instance.whatIsProjectileRaycast, QueryTriggerInteraction.Ignore) > 0)
 			CheckCollision(raycastBuffer[0].collider, raycastBuffer[0].normal);
 	}
 
-	protected override bool HitEnemy(Collider collider, Vector3 normal)
+	protected override bool HitEnemy(Enemy enemy)
 	{
 		ExplodeFlask();
 		return true;
@@ -99,22 +100,22 @@ public class ProjectilePoisonFlask : ProjectileBase
 		if (effect != null)
 		{
 			effect.transform.SetParent(null);
-			effect.transform.position = transform.position;
+			effect.transform.position = tf.position;
 			effect.gameObject.SetActive(false);
 			effect.gameObject.SetActive(true);
 			effect.transform.localScale = explosionSizeDefault * WeaponUtility.GetAttackSizeMultiplier(weaponBase);
 			effect.Play();
 		}
-		int count = EnemyTargeting.GetEnemiesInRadiusSafe(this, transform.position, GetExplosionRadius(), out Collider[] colliders);
+		int count = EnemyTargeting.Query(qh, tf.position, GetExplosionRadius());
 		for (int i = 0; i < count; i++)
 		{
-			if (!EnemyManager.Instance.GetEnemy(colliders[i], out Enemy enemy)) continue;
-			Vector3 direction = enemy.GetCenterPosition() - MyPlayer.Instance.transform.position;
+			Enemy enemy = qh.en[i]; if (enemy.IsDeadOrDyingNextFrame()) continue;
+			Vector3 direction = enemy.GetCenterPosition() - MyPlayer.Instance.tf.position;
 			var damage = WeaponUtility.GetDamageContainer(weaponBase, this, enemy, direction);
 			enemy.DamageFromPlayerWeapon(damage);
 			int stacks = GetNumPoisonStacks();
 			for (int j = 0; j < stacks; j++) enemy.AddDebuff(EDebuff.Poison, damage, GetPoisonDuration(), 1);
-			weaponAttack.ProjectileHit(enemy.collider.ClosestPoint(MyPlayer.Instance.transform.position), GetMovementDirection(), true, true);
+			if (weaponAttack.WantsHit()) weaponAttack.ProjectileHit(enemy.collider.ClosestPoint(MyPlayer.Instance.tf.position), GetMovementDirection(), true, true);
 		}
 		ProjectileDone();
 	}

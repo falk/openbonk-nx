@@ -92,6 +92,11 @@ public class PlayerRenderer : MonoBehaviour
 	private Vector3 lastValidMoveDirection;
 
 	private float smoothingMultiplier = 1f;
+	private static readonly int AGrinding = Animator.StringToHash("grinding");
+	private static readonly int AGrounded = Animator.StringToHash("grounded");
+	private static readonly int AIdle = Animator.StringToHash("idle");
+	private static readonly int AJumping = Animator.StringToHash("jumping");
+	private static readonly int AMoving = Animator.StringToHash("moving");
 
 	private void Awake()
 	{
@@ -365,9 +370,6 @@ public class PlayerRenderer : MonoBehaviour
 		else if (orientation.meshForHat == Assets.Scripts._Data.Hats.EMeshForHat.Lowest) renderer.sharedMesh = characterData.meshLowest;
 	}
 
-	private void LateUpdate()
-	{
-	}
 
 	private bool HasRenderer()
 	{
@@ -391,19 +393,21 @@ public class PlayerRenderer : MonoBehaviour
 
 	public void ForceMoving(bool b)
 	{
-		if (externalAnimator != null) externalAnimator.SetMoving(b); else animator.SetBool("moving", b);
+		if (externalAnimator != null) externalAnimator.SetMoving(b); else animator.SetBool(AMoving, b);
 	}
 
 	private void Update()
 	{
 		if (activeMaterials == null || (PlayerCamera.Instance != null && PlayerCamera.Instance.GetCameraState() == PlayerCamera.ECameraState.Portal) || playerMovement == null || animator == null || animator.speed <= 0f || MyTime.paused || rendererObject == null) return;
 		if (isDamageFlash && MyTime.time >= resetMaterialTime) ResetMaterial();
-		transform.position = playerMovement.feet.position;
+		Transform tf = transform;
+		Vector3 feet = playerMovement.feet.position;
+		tf.position = feet;
 		Vector3 direction = playerMovement.GetWishDir();
 		if (Assets.Scripts.Saves___Serialization.Progression.Challenges.ChallengesTracker.HasChallengeModifier("no_movement")) direction = MyPlayer.Instance.playerInput.GetWishDir();
 		if (playerMovement.IsHoldingMovement() || playerMovement.IsWallClimbing())
 		{
-			if (externalAnimator != null) externalAnimator.SetMoving(true); else animator.SetBool("moving", true);
+			if (externalAnimator != null) externalAnimator.SetMoving(true); else animator.SetBool(AMoving, true);
 			moving = true;
 		}
 		else if (moving)
@@ -411,7 +415,7 @@ public class PlayerRenderer : MonoBehaviour
 			stoppedMovingAtTime = MyTime.time;
 			moving = false;
 		}
-		else if (MyTime.time >= stoppedMovingAtTime + movingToIdleTimeout) { if (externalAnimator != null) externalAnimator.SetMoving(false); else animator.SetBool("moving", false); }
+		else if (MyTime.time >= stoppedMovingAtTime + movingToIdleTimeout) { if (externalAnimator != null) externalAnimator.SetMoving(false); else animator.SetBool(AMoving, false); }
 		if (direction != Vector3.zero) lastValidMoveDirection = direction;
 		Vector3 targetNormal = Vector3.up;
 		smoothingMultiplier = 1f;
@@ -421,7 +425,7 @@ public class PlayerRenderer : MonoBehaviour
 			lastValidMoveDirection = playerMovement.GetGrindDirection();
 		}
 		else if (playerMovement.IsWallClimbing()) targetNormal = (playerMovement.wallNormal + Vector3.up).normalized;
-		else if (GameManager.Instance != null && Physics.Raycast(transform.position + Vector3.up, Vector3.down, out RaycastHit hit, 51f, GameManager.Instance.whatIsGround) && !hit.collider.gameObject.CompareTag("CameraIgnore"))
+		else if (GameManager.Instance != null && Physics.Raycast(feet + Vector3.up, Vector3.down, out RaycastHit hit, 51f, GameManager.Instance.whatIsGround) && !hit.collider.CompareTag("CameraIgnore"))
 		{
 			targetNormal = hit.normal;
 			smoothingMultiplier = 1f - Mathf.Clamp01((hit.distance - 1f) / 3f) * 0.95f;
@@ -431,14 +435,14 @@ public class PlayerRenderer : MonoBehaviour
 		if (projected != Vector3.zero)
 		{
 			desiredLookRotation = Quaternion.LookRotation(projected, smoothedNormal);
-			transform.rotation = desiredLookRotation;
+			tf.rotation = desiredLookRotation;
 		}
 		if (externalAnimator != null) externalAnimator.SetMovementState(playerMovement.IsTouchingGround() || playerMovement.IsWallClimbing(), playerMovement.RendererJumping, playerMovement.RendererGrindingPose || playerMovement.RendererSurfing, playerMovement.GetVelocity().magnitude, MyPlayer.Instance != null && MyPlayer.Instance.playerInput != null ? MyPlayer.Instance.playerInput.MovementInputMagnitude : 1f);
 		else
 		{
-			animator.SetBool("grounded", playerMovement.IsTouchingGround() || playerMovement.IsWallClimbing());
-			animator.SetBool("jumping", playerMovement.RendererJumping);
-			animator.SetBool("grinding", playerMovement.RendererGrindingPose);
+			animator.SetBool(AGrounded, playerMovement.IsTouchingGround() || playerMovement.IsWallClimbing());
+			animator.SetBool(AJumping, playerMovement.RendererJumping);
+			animator.SetBool(AGrinding, playerMovement.RendererGrindingPose);
 		}
 	}
 
@@ -566,9 +570,9 @@ public class PlayerRenderer : MonoBehaviour
 	{
 		if (animator == null) return;
 		if (externalAnimator != null) { externalAnimator.SetMoving(false); return; }
-		animator.SetBool("grounded", true);
-		animator.SetBool("moving", false);
-		if (characterData.eCharacter == (ECharacter)1) animator.SetBool("idle", true);
+		animator.SetBool(AGrounded, true);
+		animator.SetBool(AMoving, false);
+		if (characterData.eCharacter == (ECharacter)1) animator.SetBool(AIdle, true);
 	}
 
 	private void OnDeath()

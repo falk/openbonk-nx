@@ -68,9 +68,6 @@ public class ButtonNavigationBackdropAndText : MonoBehaviour, IButton, IPointerE
 	{
 	}
 
-	private void Update()
-	{
-	}
 
 	public void Enable()
 	{

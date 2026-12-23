@@ -12,6 +12,7 @@ public class ZapBar : MonoBehaviour
 	public Transform barFill;
 
 	private PassiveAbilityZooma zapAbility;
+	private float lastProgress = -1f;
 
 	private void Start()
 	{
@@ -29,6 +30,9 @@ public class ZapBar : MonoBehaviour
 				zapAbility = MyPlayer.Instance.inventory.passiveAbility as PassiveAbilityZooma;
 			return;
 		}
-		if (barFill != null) barFill.localScale = new Vector3(zapAbility.GetProgress(), 1f, 1f);
+		float progress = zapAbility.GetProgress();
+		if (progress == lastProgress || barFill == null) return;
+		lastProgress = progress;
+		barFill.localScale = new Vector3(progress, 1f, 1f);
 	}
 }

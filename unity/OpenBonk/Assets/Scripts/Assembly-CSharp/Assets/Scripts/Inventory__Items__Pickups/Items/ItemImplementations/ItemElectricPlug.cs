@@ -1,3 +1,4 @@
+using Assets.Scripts.Actors.Enemies;
 using Assets.Scripts.Actors;
 using Assets.Scripts.Inventory__Items__Pickups.Stats;
 using Assets.Scripts.Actors.Player;
@@ -13,6 +14,8 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Items.ItemImplementations
 {
 	public class ItemElectricPlug : ItemBase
 	{
+		private static readonly EnemyHits qh = new EnemyHits();
+
 		public static string damageSource = EItem.ElectricPlug.ToString();
 
 		private DamageContainer reuseDc = new DamageContainer(.5f, EItem.ElectricPlug.ToString());
@@ -52,12 +55,12 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Items.ItemImplementations
 		{
 			var player = MyPlayer.Instance;
 			if (player == null || player.inventory == null || EnemyManager.Instance == null || GameManager.Instance == null) return;
-			int count = EnemyTargeting.GetEnemiesInRadiusSafe(this, player.transform.position, radius, out Collider[] colliders);
+			int count = EnemyTargeting.Query(qh, player.transform.position, radius);
 			int struck = 0;
 			for (int i = 0; i < count; i++)
 			{
-				if (!EnemyManager.Instance.GetEnemy(colliders[i], out var enemy) || enemy == null) continue;
-				Vector3 direction = (enemy.transform.position - player.transform.position).normalized;
+				Enemy enemy = qh.en[i]; if (enemy.IsDeadOrDyingNextFrame()) continue;
+				Vector3 direction = (enemy.GetCenterPosition() - player.transform.position).normalized;
 				reuseDc = WeaponUtility.GetDamageContainer(reuseDc, GetDamage(), .5f, damageSource, direction, enemy);
 				reuseDc.element = EElement.Lightning;
 				reuseDc.knockback = PlayerStats.GetStat(EStat.KnockbackMultiplier) * 1.5f;

@@ -1,3 +1,4 @@
+using Assets.Scripts.Actors.Enemies;
 using System.Collections.Generic;
 using Assets.Scripts.Actors;
 using Assets.Scripts.Actors.Player;
@@ -13,6 +14,8 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Items.ItemImplementations
 {
 	public class ItemBonker : ItemBase
 	{
+		private static readonly EnemyHits qh = new EnemyHits();
+
 		private float baseChance = .02f;
 
 		private float baseDamageMultiplier = 20f;
@@ -56,22 +59,22 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Items.ItemImplementations
 			if (global::Utility.MyRandom.random.NextDouble() >= dc.procCoefficient * chance) return;
 			numProcsThisTick++;
 			GameObject fx = PoolManager.Instance.bonkPool.Get();
-			if (fx != null) fx.transform.position = dc.enemy.transform.position + Vector3.up * (dc.enemy.GetHeight() * .5f);
+			if (fx != null) fx.transform.position = dc.enemy.GetCenterPosition() + Vector3.up * (dc.enemy.GetHeight() * .5f);
 			reuseDc.damage = damageMultiplier * dc.damage;
 			reuseDc.enemy = dc.enemy;
 			reuseDc.damageEffect = EDamageEffect.Bonk;
 			reuseDc.direction = dc.direction;
 			dc.enemy.DamageFromPlayerOther(reuseDc);
 			if (numProcsThisTick >= maxProcsPerTick) return;
-			int count = EnemyTargeting.GetEnemiesInRadiusSafe(this, dc.enemy.GetCenterPosition(), radius, out Collider[] targets);
+			int count = EnemyTargeting.Query(qh, dc.enemy.GetCenterPosition(), radius);
 			for (int i = 0; i < count; i++)
 			{
-				if (!EnemyManager.Instance.GetEnemy(targets[i], out var enemy)) continue;
+				Enemy enemy = qh.en[i]; if (enemy.IsDeadOrDyingNextFrame()) continue;
 				reuseDc.Reuse(0f, damageSource);
 				reuseDc.damage = dc.damage;
 				reuseDc.enemy = enemy;
 				reuseDc.knockback = dc.knockback * 1.25f;
-				reuseDc.direction = enemy.GetCenterPosition() - MyPlayer.Instance.transform.position;
+				reuseDc.direction = enemy.GetCenterPosition() - MyPlayer.Instance.tf.position;
 				enemy.DamageFromPlayerOther(reuseDc);
 			}
 		}

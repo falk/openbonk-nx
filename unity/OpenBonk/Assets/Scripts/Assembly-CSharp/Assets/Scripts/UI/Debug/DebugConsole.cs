@@ -55,9 +55,6 @@ namespace Assets.Scripts.UI.Debug
 			Instance = this;
 		}
 
-		private void Update()
-		{
-		}
 
 		private void CheckToggle()
 		{

@@ -27,8 +27,15 @@ namespace Inventory__Items__Pickups.Pickups
 
 		private XpTier currentXpTier;
 
+		// Drawn by XpOrbBatch.
+		internal int slot = -1;
+		internal Color32 color;
+		internal float scale = 1f, born;
+
 		private void OnEnable()
 		{
+			born = Time.time;
+			if (slot < 0 && ps != null && pickup != null) XpOrbBatch.Add(this);
 			// A pooled Echo Shard may have the same tier as the next ordinary XP.
 			// Force the next pickup value notification to restore its tier color.
 			currentXpTier = (XpTier)(-1);
@@ -37,7 +44,19 @@ namespace Inventory__Items__Pickups.Pickups
 		private void Awake()
 		{
 			if (pickup != null) pickup.A_ValueUpdated += OnValueUpdated;
-			if (ps != null) psMain = ps.main;
+			color = c_low.linear;
+			if (ps != null)
+			{
+				psMain = ps.main;
+				psMain.playOnAwake = false;
+				ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+				ps.GetComponent<ParticleSystemRenderer>().enabled = false;
+			}
+		}
+
+		private void OnDisable()
+		{
+			XpOrbBatch.Remove(this);
 		}
 
 		private void OnDestroy()
@@ -45,13 +64,10 @@ namespace Inventory__Items__Pickups.Pickups
 			if (pickup != null) pickup.A_ValueUpdated -= OnValueUpdated;
 		}
 
-		private void Update()
-		{
-		}
 
 		public void SetEchoXp()
 		{
-			if (ps != null) psMain.startColor = c_echo;
+			color = c_echo.linear;
 		}
 
 		private void OnValueUpdated(int newValue)
@@ -59,8 +75,9 @@ namespace Inventory__Items__Pickups.Pickups
 			XpTier tier = GetXpTier(newValue);
 			if (tier == currentXpTier) return;
 			currentXpTier = tier;
-			if (ps != null) psMain.startColor = tier == XpTier.High ? c_high : tier == XpTier.Medium ? c_mid : c_low;
-			transform.localScale = Vector3.one * (tier == XpTier.High ? 1.5f : tier == XpTier.Medium ? 1.25f : 1f);
+			color = (tier == XpTier.High ? c_high : tier == XpTier.Medium ? c_mid : c_low).linear;
+			scale = tier == XpTier.High ? 1.5f : tier == XpTier.Medium ? 1.25f : 1f;
+			transform.localScale = Vector3.one * scale;
 		}
 
 		private XpTier GetXpTier(int value)

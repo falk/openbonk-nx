@@ -46,7 +46,7 @@ public class LaserBeamAttack : ConstantAttack
 
 	public GameObject explosionFx;
 
-	private Dictionary<Collider, float> enemyHitCooldowns = new Dictionary<Collider, float>();
+	private Dictionary<Enemy, float> enemyHitCooldowns = new Dictionary<Enemy, float>(RefEq<Enemy>.I);
 
 	private float hitCooldown = .5f;
 
@@ -222,15 +222,17 @@ public class LaserBeamAttack : ConstantAttack
 
 	private void HitEnemy(Collider collider)
 	{
-		if (collider == target.collider) return;
-		if (enemyHitCooldowns.TryGetValue(collider, out float lastHit) && hitCooldown > MyTime.time - lastHit) return;
-		if (!EnemyManager.Instance.GetEnemy(collider, out Enemy enemy) || enemy.IsDead()) return;
+		if (!EnemyManager.Instance.GetEnemy(collider, out Enemy enemy) || (object)enemy == (object)target) return;
+		if (enemyHitCooldowns.TryGetValue(enemy, out float lastHit) && hitCooldown > MyTime.time - lastHit) return;
 		Vector3 direction = (prevEnd - prevStart).normalized;
 		var damage = WeaponUtility.GetDamageContainer(weaponBase, null, enemy, direction);
 		enemy.DamageFromPlayerWeapon(damage);
-		Vector3 hit = collider.ClosestPoint(enemy.GetCenterPosition() - direction * 5f);
-		EffectManager.Instance.EnemyHitEffect(hit + direction * .5f, direction, enemy, weaponBase.weaponData.eWeapon, null, true);
-		enemyHitCooldowns[collider] = MyTime.time;
+		if (EffectManager.Instance.HitBudget())
+		{
+			Vector3 hit = collider.ClosestPoint(enemy.GetCenterPosition() - direction * 5f);
+			EffectManager.Instance.EnemyHitEffect(hit + direction * .5f, direction, true, weaponBase.weaponData.eWeapon, null, true);
+		}
+		enemyHitCooldowns[enemy] = MyTime.time;
 	}
 
 	private void UpdateSize()

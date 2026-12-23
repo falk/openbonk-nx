@@ -11,6 +11,8 @@ namespace Assets.Scripts.Actors.Player
 {
 	public class MyPlayer : MonoBehaviour
 	{
+		[System.NonSerialized] public Transform tf;
+
 		public PlayerRenderer playerRenderer;
 
 		public PlayerMovement playerMovement;
@@ -115,6 +117,7 @@ namespace Assets.Scripts.Actors.Player
 			if (inited) return;
 			inited = true;
 			if (Instance != null) { Destroy(gameObject); return; }
+			tf = transform;
 			Instance = this;
 			enemyLayer = LayerMask.NameToLayer("Enemy");
 			LevelupScreen.A_LevelUpClose += OnLevelUp;
@@ -264,9 +267,6 @@ namespace Assets.Scripts.Actors.Player
 			A_CollidedEnemy?.Invoke();
 		}
 
-		private void OnGUI()
-		{
-		}
 
 		public bool CanTakeDamage()
 		{

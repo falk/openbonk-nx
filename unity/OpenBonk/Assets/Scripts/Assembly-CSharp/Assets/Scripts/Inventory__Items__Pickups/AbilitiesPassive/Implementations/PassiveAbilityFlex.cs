@@ -1,3 +1,4 @@
+using Assets.Scripts.Actors.Enemies;
 using System;
 using System.Collections.Generic;
 using Assets.Scripts.Actors;
@@ -17,6 +18,8 @@ namespace Assets.Scripts.Inventory__Items__Pickups.AbilitiesPassive.Implementati
 {
 	public class PassiveAbilityFlex : PassiveAbility
 	{
+		private static readonly EnemyHits qh = new EnemyHits();
+
 		public static Action<bool> A_FlexReady;
 
 		private static float cooldown = 12f;
@@ -91,12 +94,12 @@ namespace Assets.Scripts.Inventory__Items__Pickups.AbilitiesPassive.Implementati
 			flexReadyAtTime = MyTime.time + cooldown;
 			stacks++;
 			SetStat(new StatModifier { stat = EStat.DamageMultiplier, modifyType = EStatModifyType.Flat, modification = stacks * damagePerFlex });
-			Vector3 origin = MyPlayer.Instance.transform.position;
-			int count = EnemyTargeting.GetEnemiesInRadiusSafe(this, origin, radius, out Collider[] enemies);
+			Vector3 origin = MyPlayer.Instance.tf.position;
+			int count = EnemyTargeting.Query(qh, origin, radius);
 			for (int i = 0; i < count; i++)
 			{
-				if (!EnemyManager.Instance.GetEnemy(enemies[i], out var enemy)) continue;
-				Vector3 direction = enemy.transform.position - origin;
+				Enemy enemy = qh.en[i]; if (enemy.IsDeadOrDyingNextFrame()) continue;
+				Vector3 direction = enemy.GetCenterPosition() - origin;
 				direction.y = 0f;
 				direction.Normalize();
 				reuseDc = WeaponUtility.GetDamageContainer(reuseDc, GetDamage(), 1f, damageSource, direction, enemy);

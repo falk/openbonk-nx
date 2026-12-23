@@ -373,26 +373,32 @@ public class EffectManager : MonoBehaviour
 		if (SaveManager.Instance == null || SaveManager.Instance.config == null || SaveManager.Instance.config.cfVisualsSettings.damage_numbers == 0) return;
 		if (AndroidPerformanceSettings.LowPerformanceMode && !dc.crit && dc.damageEffect != Assets.Scripts.Game.Combat.EDamageEffect.Megacrit)
 		{
-			PoolManager.Instance.GetDamageNumber()?.SuppressDamage();
+			DamageNumberBatch batch = PoolManager.Instance.DamageNumberBatch;
+			if (batch != null) batch.Suppress();
+			else PoolManager.Instance.GetDamageNumber()?.SuppressDamage();
 			return;
 		}
-		PopupText(dc.damage, dc.GetColor(), enemy.transform.position + Vector3.up, 24);
+		Vector3 at = enemy.GetCenterPosition();
+		PopupText(dc.damage, dc.GetColor(), at + Vector3.up, 24);
 		if (dc.damageEffect == Assets.Scripts.Game.Combat.EDamageEffect.Megacrit)
-			PopupText(megaCritText, MyColorUtility.critMegaColor, enemy.transform.position + Vector3.up * 2f, 20);
+			PopupText(megaCritText, MyColorUtility.critMegaColor, at + Vector3.up * 2f, 20);
 		else if (dc.crit)
-			PopupText(critText, new Color(1f, 235f / 255f, 4f / 255f, 1f), enemy.transform.position + Vector3.up * 2f, 16);
+			PopupText(critText, new Color(1f, 235f / 255f, 4f / 255f, 1f), at + Vector3.up * 2f, 16);
 	}
 
 	public void PopupText(string text, Color color, Vector3 position, int textSize = 24)
 	{
+		DamageNumberBatch batch = PoolManager.Instance.DamageNumberBatch;
+		if (batch != null && batch.Show(text, color, position, textSize)) return;
 		DamageNumbers number = PoolManager.Instance.GetDamageNumber();
 		if (number != null) number.SetDamage(text, color, position, textSize);
 	}
 
 	public void PopupText(float damage, Color color, Vector3 position, int textSize = 24)
 	{
-		DamageNumbers number = PoolManager.Instance.GetDamageNumber();
-		if (number != null) number.SetDamage(damage, color, position, textSize);
+		DamageNumberBatch batch = PoolManager.Instance.DamageNumberBatch;
+		if (batch != null && batch.Full) return;
+		PopupText(DamageNumbers.FormatDamageNumber(damage), color, position, textSize);
 	}
 
 	public void PickupEffect()
@@ -443,28 +449,29 @@ public class EffectManager : MonoBehaviour
 	private void OnEnemyDamage(Enemy enemy, DamageContainer dc)
 	{
 		if (PoolManager.Instance == null) return;
-		int frame = Time.frameCount;
+		int frame = MyTime.frame;
 		if (frame != damageEffectsFrame) { damageEffectsFrame = frame; damageEffectsThisFrame = 0; }
 		if (damageEffectsThisFrame >= MaxDamageEffectsPerFrame) return;
 		var effect = dc.damageEffect;
+		PoolManager pools = PoolManager.Instance;
 		UnityEngine.Pool.ObjectPool<GameObject> pool;
-		if (effect == Assets.Scripts.Game.Combat.EDamageEffect.Execute) pool = PoolManager.Instance.executePool;
-		else if (effect == Assets.Scripts.Game.Combat.EDamageEffect.Bloodmark) pool = PoolManager.Instance.bloodmarkPool;
-		else if (effect == Assets.Scripts.Game.Combat.EDamageEffect.Megacrit) pool = PoolManager.Instance.megaCritPool;
-		else if (dc.crit) pool = PoolManager.Instance.critEffectPool;
+		SharedEffect shared;
+		if (effect == Assets.Scripts.Game.Combat.EDamageEffect.Execute) { pool = pools.executePool; shared = pools.SharedExecute; }
+		else if (effect == Assets.Scripts.Game.Combat.EDamageEffect.Bloodmark) { pool = pools.bloodmarkPool; shared = pools.SharedBloodmark; }
+		else if (effect == Assets.Scripts.Game.Combat.EDamageEffect.Megacrit) { pool = pools.megaCritPool; shared = pools.SharedMegaCrit; }
+		else if (dc.crit) { pool = pools.critEffectPool; shared = pools.SharedCrit; }
 		else return;
 		if (pool == null) return;
-		GameObject obj = pool.Get();
-		if (obj == null) return;
+		GameObject obj = null;
+		if (shared != null) { if (!shared.CanSpawn) return; }
+		else if ((obj = pool.Get()) == null) return;
 		damageEffectsThisFrame++;
-		obj.SetActive(true);
-		if (effect == Assets.Scripts.Game.Combat.EDamageEffect.Execute) obj.transform.position = enemy.transform.position + Vector3.up * 3f;
-		else if (effect == Assets.Scripts.Game.Combat.EDamageEffect.Bloodmark) obj.transform.position = enemy.GetCenterPosition();
-		else
-		{
-			Vector3 hit = enemy.collider.ClosestPoint(MyPlayer.Instance.transform.position);
-			obj.transform.position = Vector3.Lerp(hit, enemy.transform.position, .5f);
-		}
+		Vector3 position = enemy.GetCenterPosition();
+		if (effect == Assets.Scripts.Game.Combat.EDamageEffect.Execute) position += Vector3.up * 3f;
+		else if (effect != Assets.Scripts.Game.Combat.EDamageEffect.Bloodmark)
+			position = Vector3.Lerp(enemy.collider.ClosestPoint(MyPlayer.Instance.tf.position), position, .5f);
+		if (shared != null) shared.Spawn(position);
+		else obj.transform.position = position;
 	}
 
 	public void ExploderEnemy(Enemy enemy)
@@ -508,22 +515,40 @@ public class EffectManager : MonoBehaviour
 		PopupText("+" + ((int)value).ToString(), new Color(0f, 1f, 0f, 1f), MyPlayer.Instance.transform.position + Vector3.up, 18);
 	}
 
+	public bool HitBudget()
+	{
+		int frame = MyTime.frame;
+		if (frame != hitEffectsFrame) { hitEffectsFrame = frame; hitEffectsThisFrame = 0; }
+		return hitEffectsThisFrame < MaxHitEffectsPerFrame;
+	}
+
+	public void HitFx(Enemy enemy, Vector3 from, Vector3 moveDir, EWeapon eWeapon, bool useSfx)
+	{
+		if (HitBudget()) EnemyHitEffect(enemy.collider.ClosestPoint(from), moveDir, true, eWeapon, null, useSfx);
+	}
+
 	public void EnemyHitEffect(Vector3 hitPos, Vector3 moveDir, bool hitEnemy, string source, GameObject weaponHitEffect, bool useSfx)
 	{
-		int frame = Time.frameCount;
-		if (frame != hitEffectsFrame) { hitEffectsFrame = frame; hitEffectsThisFrame = 0; }
-		if (hitEffectsThisFrame >= MaxHitEffectsPerFrame) return;
-		attackHit = PoolManager.Instance.GetProjectileHit(source, weaponHitEffect);
-		if (attackHit == null) return;
+		if (!HitBudget()) return;
+		Quaternion rotation = moveDir.sqrMagnitude < 1e-10f ? Quaternion.identity : Quaternion.LookRotation(-moveDir);
+		SharedEffect shared = PoolManager.Instance.SharedHit(source, weaponHitEffect);
+		if (shared != null)
+		{
+			if (!shared.Spawn(hitPos, rotation)) return;
+			hitEffectsThisFrame++;
+			if (useSfx) shared.PlayHit(hitEnemy);
+			return;
+		}
+		AttackHit hit = PoolManager.Instance.GetProjectileHit(source, weaponHitEffect);
+		if ((object)hit == null) return;
 		hitEffectsThisFrame++;
-		attackHit.transform.position = hitPos;
-		attackHit.transform.rotation = moveDir.sqrMagnitude < 1e-10f ? Quaternion.identity : Quaternion.LookRotation(-moveDir);
-		attackHit.pool = PoolManager.Instance.projectileHitPools[source];
-		attackHit.Play(hitEnemy, useSfx);
+		hit.transform.SetPositionAndRotation(hitPos, rotation);
+		hit.Play(hitEnemy, useSfx);
 	}
 
 	public void EnemyHitEffect(Vector3 hitPos, Vector3 moveDir, bool hitEnemy, EWeapon eWeapon, GameObject weaponHitEffect, bool useSfx)
 	{
+		if (!HitBudget()) return;
 		if (!weaponNamesCache.TryGetValue(eWeapon, out string source)) weaponNamesCache[eWeapon] = source = eWeapon.ToString();
 		EnemyHitEffect(hitPos, moveDir, hitEnemy, source, weaponHitEffect, useSfx);
 	}

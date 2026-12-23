@@ -28,9 +28,6 @@ public class ResolutionListener : MonoBehaviour
 	{
 	}
 
-	private void Update()
-	{
-	}
 
 	public void Response(bool r)
 	{

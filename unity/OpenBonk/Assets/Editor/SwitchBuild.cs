@@ -11,6 +11,22 @@ public static class SwitchBuild
 {
     private const string SwitchDefine = "OPENBONK_SWITCH";
 
+    // SwitchRuntimeDefaults turns GPU instancing on at run time. By default Unity
+    // strips the instanced shader variants no material asked for at build time,
+    // which would leave that without effect.
+    internal const int KeepAllInstancingVariants = 2;
+
+    // Returns the previous value.
+    internal static int SetInstancingStripping(int mode)
+    {
+        var settings = new SerializedObject(GraphicsSettings.GetGraphicsSettings());
+        SerializedProperty property = settings.FindProperty("m_InstancingStripping");
+        int old = property.intValue;
+        property.intValue = mode;
+        settings.ApplyModifiedPropertiesWithoutUndo();
+        return old;
+    }
+
     public static void BuildSwitchApk()
     {
         string outputPath = Environment.GetEnvironmentVariable("OPENBONK_SWITCH_APK");
@@ -55,7 +71,10 @@ public static class SwitchBuild
             options = BuildOptions.None,
         };
 
-        BuildReport report = BuildPipeline.BuildPlayer(options);
+        BuildReport report;
+        int stripping = SetInstancingStripping(KeepAllInstancingVariants);
+        try { report = BuildPipeline.BuildPlayer(options); }
+        finally { SetInstancingStripping(stripping); }
         if (report.summary.result != BuildResult.Succeeded)
             throw new Exception($"Switch APK build failed: {report.summary.result} ({report.summary.totalErrors} errors)");
 

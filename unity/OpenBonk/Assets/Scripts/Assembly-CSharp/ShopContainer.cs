@@ -47,9 +47,6 @@ public class ShopContainer : MonoBehaviour
 		RefreshLevel(unlocked);
 	}
 
-	private void Update()
-	{
-	}
 
 	private void RefreshLevel(bool isUnlocked)
 	{

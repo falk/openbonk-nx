@@ -17,9 +17,9 @@ namespace Assets.Scripts.Managers
 
 		public Dictionary<uint, Enemy> enemies = new Dictionary<uint, Enemy>();
 
-		public Dictionary<Collider, Enemy> collidersToEnemies = new Dictionary<Collider, Enemy>();
+		public Dictionary<Collider, Enemy> collidersToEnemies = new Dictionary<Collider, Enemy>(RefEq<Collider>.I);
 
-		public Dictionary<GameObject, Enemy> gameobjectsToEnemies = new Dictionary<GameObject, Enemy>();
+		public Dictionary<GameObject, Enemy> gameobjectsToEnemies = new Dictionary<GameObject, Enemy>(RefEq<GameObject>.I);
 
 		private Dictionary<int, int> waveEnemies = new Dictionary<int, int>();
 
@@ -161,10 +161,6 @@ namespace Assets.Scripts.Managers
 			return summonerController != null && summonerController.IsFinalSwarm();
 		}
 
-		private void Update()
-		{
-		}
-
 		private void FixedUpdate()
 		{
 			if (GameManager.Instance.GetAliveTime() <= 0f || MyTime.paused) return;
@@ -191,7 +187,7 @@ namespace Assets.Scripts.Managers
 		{
 			bool found = collidersToEnemies.TryGetValue(collider, out enemy);
 			if (!found) MyLogger.LogError("AAH COLLIDER TO ENEMY FAILED? WTF?");
-			return enemy != null ? found && !enemy.IsDeadOrDyingNextFrame() : found;
+			return found && !enemy.IsDeadOrDyingNextFrame();
 		}
 
 		public bool GetEnemy(GameObject enemyObject, out Enemy enemy)

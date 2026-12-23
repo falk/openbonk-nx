@@ -13,7 +13,4 @@ public class ColorblindSimulationImageEffect : MonoBehaviour
 	{
 	}
 
-	private void Update()
-	{
-	}
 }

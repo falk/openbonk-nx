@@ -268,7 +268,7 @@ public class GrassChunkManager : MonoBehaviour
 	{
 		height = 0f;
 		if (!Physics.Raycast(new Vector3(x, 200f, z), Vector3.down, out RaycastHit hit, 9999f, layerMask)) return false;
-		if (hit.collider.gameObject.layer != LayerMask.NameToLayer("Ground") || hit.normal.y < 0.8746197f || hit.point.y < yThreshold) return false;
+		if (hit.collider.gameObject.layer != Layers.Ground || hit.normal.y < 0.8746197f || hit.point.y < yThreshold) return false;
 		height = hit.point.y;
 		return true;
 	}

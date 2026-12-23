@@ -12,6 +12,8 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Items.ItemImplementations
 {
 	public class ItemGlovesPower : ItemBase
 	{
+		private static readonly EnemyHits qh = new EnemyHits();
+
 		private float knockbackForce = 9999f;
 
 		public float procChancePerAmount = .08f;
@@ -49,13 +51,13 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Items.ItemImplementations
 		public override void ProcOnHitEffects(DamageContainer dc)
 		{
 			if (readyAtTime > MyTime.time || !ItemUtility.TryProc(dc.procCoefficient, procChance)) return;
-			int count = EnemyTargeting.GetEnemiesInRadiusSafe(this, dc.enemy.transform.position, radius, out Collider[] targets);
+			int count = EnemyTargeting.Query(qh, dc.enemy.GetCenterPosition(), radius);
 			if (count <= 0) return;
 			readyAtTime = MyTime.time + cooldown;
 			for (int i = 0; i < count; i++)
 			{
-				if (!EnemyManager.Instance.GetEnemy(targets[i], out Enemy enemy)) continue;
-				Vector3 direction = enemy.transform.position - MyPlayer.Instance.transform.position;
+				Enemy enemy = qh.en[i]; if (enemy.IsDeadOrDyingNextFrame()) continue;
+				Vector3 direction = enemy.GetCenterPosition() - MyPlayer.Instance.tf.position;
 				reuseDc = WeaponUtility.GetDamageContainer(reuseDc, GetDamage(), 0f, damageSource, direction, enemy);
 				reuseDc.knockback = knockbackForce;
 				enemy.DamageFromPlayerOther(reuseDc);

@@ -1,3 +1,4 @@
+using Assets.Scripts.Actors.Enemies;
 using Assets.Scripts.Inventory__Items__Pickups.Weapons;
 using Assets.Scripts.Inventory__Items__Pickups.Weapons.Projectiles;
 using Assets.Scripts.Actors.Player;
@@ -26,7 +27,7 @@ public class ProjectileShotgun : ProjectileBase
 		attackDir = GetAttackDir();
 		if (attackDir == Vector3.zero) return false;
 		forwardOffset = weaponBase.weaponData.spawnOffset.z;
-		transform.SetPositionAndRotation(GetShootingPosition() + attackDir * forwardOffset, Quaternion.LookRotation(attackDir));
+		tf.SetPositionAndRotation(GetShootingPosition() + attackDir * forwardOffset, Quaternion.LookRotation(attackDir));
 		SetBurstCount();
 		CheckZone(weaponBase);
 		return true;
@@ -34,7 +35,7 @@ public class ProjectileShotgun : ProjectileBase
 
 	private Vector3 GetShootingPosition()
 	{
-		return MyPlayer.Instance.transform.position + Vector3.up * weaponBase.weaponData.spawnOffset.y;
+		return MyPlayer.Instance.tf.position + Vector3.up * weaponBase.weaponData.spawnOffset.y;
 	}
 
 	private Vector3 GetAttackDir()
@@ -58,7 +59,7 @@ public class ProjectileShotgun : ProjectileBase
 				return (worldHit.point - GetShootingPosition()).normalized;
 			return ray.direction;
 		}
-		var targetEnemy = EnemyTargeting.GetEnemy(transform.position, WeaponUtility.GetWeaponRange(weaponBase), 0, weaponBase.weaponData.useVision, null);
+		var targetEnemy = EnemyTargeting.GetEnemy(tf.position, WeaponUtility.GetWeaponRange(weaponBase), 0, weaponBase.weaponData.useVision, null);
 		return targetEnemy != null ? (targetEnemy.GetFeetPosition() - player.GetFeetPosition()).normalized : direction;
 	}
 
@@ -83,17 +84,17 @@ public class ProjectileShotgun : ProjectileBase
 	public void CheckZone(WeaponBase weaponBase)
 	{
 		if (weaponBase == null || MyPlayer.Instance == null || EnemyManager.Instance == null) return;
-		foreach (var collider in global::Utility.RaycastUtility.ConeCastNew(transform.position, attackDir, projectileRadius, 35f))
+		foreach (var collider in global::Utility.RaycastUtility.ConeCastNew(tf.position, attackDir, projectileRadius, 35f))
 		{
 			if (collider == null || !EnemyManager.Instance.GetEnemy(collider, out var enemy) || enemy == null) continue;
-			float distance = Vector3.Distance(collider.ClosestPointOnBounds(transform.position), MyPlayer.Instance.transform.position);
+			float distance = Vector3.Distance(collider.ClosestPointOnBounds(tf.position), MyPlayer.Instance.tf.position);
 			if (distance > projectileRadius) continue;
 			float falloff = Mathf.InverseLerp(projectileRadius, projectileRadius * .2f, distance);
-			Vector3 hitDirection = (enemy.GetCenterPosition() - MyPlayer.Instance.transform.position).normalized;
+			Vector3 hitDirection = (enemy.GetCenterPosition() - MyPlayer.Instance.tf.position).normalized;
 			var damage = WeaponUtility.GetDamageContainer(weaponBase, this, enemy, hitDirection);
 			damage.damage = Mathf.Max(1f, damage.damage * falloff * (1f + .25f * GetRawQuantity()));
 			enemy.DamageFromPlayerWeapon(damage);
-			if (weaponAttack != null) weaponAttack.ProjectileHit(collider.ClosestPoint(transform.position), damage.direction, true, true);
+			if (weaponAttack != null) weaponAttack.ProjectileHit(collider.ClosestPoint(tf.position), damage.direction, true, true);
 		}
 	}
 

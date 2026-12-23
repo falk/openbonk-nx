@@ -10,8 +10,5 @@ namespace RetroArsenal
 		{
 		}
 
-		private void Update()
-		{
-		}
 	}
 }

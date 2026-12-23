@@ -6,9 +6,6 @@ public class LeaderboardResetTimer : MonoBehaviour
 {
 	public TextMeshProUGUI countdownText;
 
-	private void Update()
-	{
-	}
 
 	private DateTime GetNextResetUtc(DateTime currentUtc)
 	{

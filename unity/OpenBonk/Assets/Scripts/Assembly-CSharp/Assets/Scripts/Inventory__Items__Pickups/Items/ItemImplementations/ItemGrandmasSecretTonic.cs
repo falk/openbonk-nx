@@ -1,3 +1,4 @@
+using Assets.Scripts.Actors.Enemies;
 using System.Collections.Generic;
 using Assets.Scripts.Actors;
 using Assets.Scripts.Inventory.Stats;
@@ -12,6 +13,8 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Items.ItemImplementations
 {
 	public class ItemGrandmasSecretTonic : ItemBase
 	{
+		private static readonly EnemyHits qh = new EnemyHits();
+
 		private float critChanceTotal = .02f;
 
 		private float baseRadius = 3f;
@@ -30,11 +33,11 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Items.ItemImplementations
 
 		private string damageSource;
 
-		private Dictionary<Collider, float> numTimesEnemiesHit;
+		private Dictionary<Enemy, float> numTimesEnemiesHit;
 
 		private float totalDamage;
 
-		private readonly List<Collider> _tmpKeys;
+		private readonly List<Enemy> _tmpKeys;
 
 		private int maxProcsPerTick = 100;
 
@@ -50,8 +53,8 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Items.ItemImplementations
 		{
 			damageSource = EItem.GrandmasSecretTonic.ToString();
 			procDc = new DamageContainer(0f, damageSource);
-			numTimesEnemiesHit = new Dictionary<Collider, float>();
-			_tmpKeys = new List<Collider>();
+			numTimesEnemiesHit = new Dictionary<Enemy, float>(RefEq<Enemy>.I);
+			_tmpKeys = new List<Enemy>();
 		}
 
 		public override void Init()
@@ -79,11 +82,10 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Items.ItemImplementations
 		{
 			if (numProcsThisTick >= maxProcsPerTick || dc == null || !dc.crit || dc.enemy == null || !ItemUtility.TryProc(procChance, dc.procCoefficient)) return;
 			numProcsThisTick++;
-			int count = EnemyTargeting.GetEnemiesInRadiusSafe(this, dc.enemy.GetCenterPosition(), radius, out Collider[] targets);
+			int count = EnemyTargeting.Query(qh, dc.enemy.GetCenterPosition(), radius);
 			for (int i = 0; i < count; i++)
 			{
-				Collider target = targets[i];
-				if (target == null) continue;
+				Enemy target = qh.en[i];
 				numTimesEnemiesHit.TryGetValue(target, out float accumulated);
 				numTimesEnemiesHit[target] = accumulated + dc.damage;
 			}
@@ -97,13 +99,15 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Items.ItemImplementations
 		public override void LateFixedUpdate()
 		{
 			totalDamage = 0f;
+			if (numTimesEnemiesHit.Count == 0) return;
 			_tmpKeys.Clear();
 			_tmpKeys.AddRange(numTimesEnemiesHit.Keys);
-			foreach (Collider target in _tmpKeys)
+			for (int i = 0; i < _tmpKeys.Count; i++)
 			{
-				if (target == null || EnemyManager.Instance == null || !EnemyManager.Instance.GetEnemy(target, out var enemy) || enemy == null || enemy.gameObject == null) continue;
+				Enemy enemy = _tmpKeys[i];
+				if (enemy.IsDeadOrDyingNextFrame()) continue;
 				procDc.Reuse(0f, damageSource);
-				procDc.damage = numTimesEnemiesHit[target] * damageSpreadMultiplier;
+				procDc.damage = numTimesEnemiesHit[enemy] * damageSpreadMultiplier;
 				procDc.enemy = enemy;
 				enemy.DamageFromPlayerOther(procDc);
 				totalDamage += procDc.damage;

@@ -180,6 +180,8 @@ namespace Assets.Scripts.Objects.Pooling
 
 		public ObjectPool<GameObject> snekPool;
 
+		private ObjectPool<GameObject> smokeHitPool;
+
 		public GameObject grandmaTonicFx;
 
 		public GameObject megaCritFx;
@@ -228,11 +230,11 @@ namespace Assets.Scripts.Objects.Pooling
 
 		public GameObject snekFx;
 
-		private Dictionary<GameObject, WeaponAttack> weaponAttacksDict = new Dictionary<GameObject, WeaponAttack>();
+		private Dictionary<GameObject, WeaponAttack> weaponAttacksDict = new Dictionary<GameObject, WeaponAttack>(RefEq<GameObject>.I);
 
-		private Dictionary<GameObject, ProjectileBase> projectileDict = new Dictionary<GameObject, ProjectileBase>();
+		private Dictionary<GameObject, ProjectileBase> projectileDict = new Dictionary<GameObject, ProjectileBase>(RefEq<GameObject>.I);
 
-		private Dictionary<GameObject, DamageNumbers> damageNumbersDict = new Dictionary<GameObject, DamageNumbers>();
+		private Dictionary<GameObject, DamageNumbers> damageNumbersDict = new Dictionary<GameObject, DamageNumbers>(RefEq<GameObject>.I);
 
 		private Dictionary<GameObject, AttackHit> attackHitsDict;
 
@@ -325,6 +327,63 @@ namespace Assets.Scripts.Objects.Pooling
 				OnTakeFromPool, OnReturnedToPool, OnDestroyPoolObject, true, 10, 100);
 		}
 
+		private DamageNumberBatch damageNumberBatch;
+		private bool damageNumberBatchTried;
+
+		public DamageNumberBatch DamageNumberBatch
+		{
+			get
+			{
+				if (damageNumberBatchTried || damageNumbersPool == null || PlayerCamera.Instance == null) return damageNumberBatch;
+				damageNumberBatchTried = true;
+				return damageNumberBatch = DamageNumberBatch.Create(damageNumbersPrefab, damageNumbersParent, maxHitNumbers);
+			}
+		}
+
+		// Null when the effect has to stay pooled; see SharedEffect.
+		private readonly Dictionary<object, SharedEffect> sharedEffects = new Dictionary<object, SharedEffect>(RefEq<object>.I);
+		private readonly Dictionary<string, SharedEffect> sharedHits = new Dictionary<string, SharedEffect>();
+
+		private SharedEffect Shared(ObjectPool<GameObject> pool, GameObject prefab, float timeout, int capacity)
+		{
+			if (pool == null) return null;
+			if (!sharedEffects.TryGetValue(pool, out SharedEffect effect))
+				sharedEffects.Add(pool, effect = SharedEffect.Create(prefab, timeout, capacity, false));
+			return effect;
+		}
+
+		public SharedEffect SharedLightning => Shared(lightningStrikePool, lightningStrikePrefab, .4f, maxLightningStrikes);
+		public SharedEffect SharedEnemySpawn => Shared(enemySpawnFxPool, enemySpawnFxPrefab, 2f, 20);
+		public SharedEffect SharedCrit => Shared(critEffectPool, critEffectPrefab, .5f, maxCritPrefabs);
+		public SharedEffect SharedMegaCrit => Shared(megaCritPool, megaCritFx, .5f, itemFxPoolSizes);
+		public SharedEffect SharedExecute => Shared(executePool, executeFx, .5f, itemFxPoolSizes);
+		public SharedEffect SharedBloodmark => Shared(bloodmarkPool, bloodmark, .7f, maxBonkPrefabs);
+
+		public SharedEffect SharedHit(string source, GameObject hitPrefab)
+		{
+			if (sharedHits.TryGetValue(source, out SharedEffect effect)) return effect;
+			if (hitPrefab == null) hitPrefab = defaultHitPrefab;
+			if (hitPrefab != null && hitPrefab.TryGetComponent(out AttackHit hit))
+			{
+				effect = SharedEffect.Create(hitPrefab, hit.timeout, 20, true);
+				if (effect != null) { effect.enemyHitSfx = hit.enemyHitSfx; effect.wallHitSfx = hit.wallHitSfx; }
+			}
+			sharedHits.Add(source, effect);
+			return effect;
+		}
+
+		public void EnemySpawnFx(Assets.Scripts.Actors.Enemies.Enemy enemy)
+		{
+			SharedEffect effect = SharedEnemySpawn;
+			if (effect != null)
+			{
+				if (effect.Spawn(enemy.GetFeetPosition())) effect.Sound?.Play();
+				return;
+			}
+			GameObject fx = enemySpawnFxPool.Get();
+			if (fx != null) fx.GetComponent<global::Actors.Enemies.EnemySpawnParticles>().Set(enemy);
+		}
+
 		public DamageNumbers GetDamageNumber()
 		{
 			if (damageNumbersPool == null) return null;
@@ -338,34 +397,32 @@ namespace Assets.Scripts.Objects.Pooling
 		public WeaponAttack GetAttack(WeaponBase weaponBase)
 		{
 			EWeapon weapon = weaponBase.weaponData.eWeapon;
-			if (!weaponAttackPools.ContainsKey(weapon))
-				weaponAttackPools.Add(weapon, CreateObjectPool(weaponBase.weaponData.attack, WeaponUtility.GetMaxAttacksPoolSize(weapon)));
-			GameObject obj = weaponAttackPools[weapon].Get();
-			if (obj == null) return null;
-			if (!weaponAttacksDict.ContainsKey(obj)) weaponAttacksDict[obj] = obj.GetComponent<WeaponAttack>();
-			return weaponAttacksDict[obj];
+			if (!weaponAttackPools.TryGetValue(weapon, out ObjectPool<GameObject> pool))
+				weaponAttackPools.Add(weapon, pool = CreateObjectPool(weaponBase.weaponData.attack, WeaponUtility.GetMaxAttacksPoolSize(weapon)));
+			GameObject obj = pool.Get();
+			if ((object)obj == null) return null;
+			if (!weaponAttacksDict.TryGetValue(obj, out WeaponAttack attack)) weaponAttacksDict[obj] = attack = obj.GetComponent<WeaponAttack>();
+			return attack;
 		}
 
 		public void ReturnAttack(WeaponAttack weaponAttack)
 		{
-			weaponAttack.gameObject.SetActive(false);
 			weaponAttackPools[weaponAttack.weaponBase.weaponData.eWeapon].Release(weaponAttack.gameObject);
 		}
 
 		public ProjectileBase GetProjectile(WeaponAttack weaponAttack)
 		{
 			EWeapon weapon = weaponAttack.weaponBase.weaponData.eWeapon;
-			if (!projectilePools.ContainsKey(weapon))
-				projectilePools.Add(weapon, CreateObjectPool(weaponAttack.prefabProjectile, WeaponUtility.GetMaxProjectilesPoolSize(weapon)));
-			GameObject obj = projectilePools[weapon].Get();
-			if (obj == null) return null;
-			if (!projectileDict.ContainsKey(obj)) projectileDict[obj] = obj.GetComponent<ProjectileBase>();
-			return projectileDict[obj];
+			if (!projectilePools.TryGetValue(weapon, out ObjectPool<GameObject> pool))
+				projectilePools.Add(weapon, pool = CreateObjectPool(weaponAttack.prefabProjectile, WeaponUtility.GetMaxProjectilesPoolSize(weapon)));
+			GameObject obj = pool.Get();
+			if ((object)obj == null) return null;
+			if (!projectileDict.TryGetValue(obj, out ProjectileBase projectile)) projectileDict[obj] = projectile = obj.GetComponent<ProjectileBase>();
+			return projectile;
 		}
 
 		public void ReturnProjectile(WeaponAttack weaponAttack, GameObject projectile)
 		{
-			projectile.SetActive(false);
 			projectilePools[weaponAttack.weaponBase.weaponData.eWeapon].Release(projectile);
 		}
 
@@ -374,7 +431,7 @@ namespace Assets.Scripts.Objects.Pooling
 			if (hitPrefab == null) hitPrefab = defaultHitPrefab;
 			if (hitPrefab == null) return null;
 			if (projectileHitPools == null) projectileHitPools = new Dictionary<string, ObjectPool<GameObject>>();
-			if (attackHitsDict == null) attackHitsDict = new Dictionary<GameObject, AttackHit>();
+			if (attackHitsDict == null) attackHitsDict = new Dictionary<GameObject, AttackHit>(RefEq<GameObject>.I);
 			if (!projectileHitPools.TryGetValue(source, out var pool))
 			{
 				pool = CreateObjectPool(hitPrefab, 20);
@@ -383,6 +440,7 @@ namespace Assets.Scripts.Objects.Pooling
 			GameObject obj = pool.Get();
 			if (obj == null) return null;
 			if (!attackHitsDict.TryGetValue(obj, out var hit)) attackHitsDict[obj] = hit = obj.GetComponent<AttackHit>();
+			hit.pool = pool;
 			return hit;
 		}
 
@@ -424,6 +482,19 @@ namespace Assets.Scripts.Objects.Pooling
 			ObjectPool<GameObject> pool = null;
 			pool = new ObjectPool<GameObject>(() => CreatePooledItemTimeout(hitPrefabToUse, pool, maxObjects, timeoutTime), OnTakeFromPool, OnReturnedToPool, OnDestroyPoolObject, true, 10, maxObjects);
 			return pool;
+		}
+
+		// The prefab destroys itself after two seconds; the pool takes it back instead.
+		public GameObject GetSmokeHit(GameObject prefab)
+		{
+			if (smokeHitPool == null)
+				smokeHitPool = new ObjectPool<GameObject>(() =>
+				{
+					GameObject smoke = CreatePooledItemTimeout(prefab, smokeHitPool, 256, 2f);
+					if (smoke != null && smoke.TryGetComponent(out DestroyObject timer)) timer.enabled = false;
+					return smoke;
+				}, OnTakeFromPool, OnReturnedToPool, OnDestroyPoolObject, true, 10, 256);
+			return smokeHitPool.Get();
 		}
 
 		public GameObject GetEnemyAttack(EnemySpecialAttack specialAttack)

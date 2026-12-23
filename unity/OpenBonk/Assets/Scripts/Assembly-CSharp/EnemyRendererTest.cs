@@ -4,7 +4,4 @@ public class EnemyRendererTest : MonoBehaviour
 {
 	public Renderer testRenderer;
 
-	private void Update()
-	{
-	}
 }

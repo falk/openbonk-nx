@@ -73,9 +73,6 @@ public class KeyListener : MonoBehaviour
 		return false;
 	}
 
-	private void Update()
-	{
-	}
 
 	private void StartMappers()
 	{

@@ -81,13 +81,21 @@ public class CrosshairUi : MonoBehaviour
 		FindDesiredSize();
 		if (crosshairOuter != null)
 		{
-			float size = Mathf.Lerp(crosshairOuter.rectTransform.sizeDelta.x, desiredSize * globalSizeMultiplier, Time.deltaTime * 6f);
-			crosshairOuter.rectTransform.sizeDelta = new Vector2(size, size);
+			RectTransform rect = crosshairOuter.rectTransform;
+			float current = rect.sizeDelta.x, target = desiredSize * globalSizeMultiplier;
+			if (current != target)
+			{
+				float size = Mathf.Lerp(current, target, Time.deltaTime * 6f);
+				if (Mathf.Abs(size - target) < 0.01f) size = target;
+				rect.sizeDelta = new Vector2(size, size);
+			}
 		}
 	}
 
 	private void FixedUpdate()
 	{
+		// The hover colour can only be seen while aiming.
+		if (!isVisible) return;
 		var camera = Camera.main;
 		if (camera == null || GameManager.Instance == null) return;
 		bool hit = Physics.Raycast(camera.ScreenPointToRay(GetCrosshairRaycastPosition()), out RaycastHit result, 999f, GameManager.Instance.whatIsEnemy);

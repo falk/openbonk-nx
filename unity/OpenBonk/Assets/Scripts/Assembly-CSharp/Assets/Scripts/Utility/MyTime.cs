@@ -16,6 +16,15 @@ namespace Assets.Scripts.Utility
 
 		public static int tick;
 
+		// Raised at the start of every fixed step and frame; positions cached with an older
+		// stamp are read again from the engine.
+		public static int stamp = 1;
+
+		public static int frame;
+
+		// Time.fixedDeltaTime without the engine call.
+		public static float engineFixedDelta = 0.02f;
+
 		public static int unpauseTick;
 
 		public static float stageTimer;
@@ -78,6 +87,8 @@ namespace Assets.Scripts.Utility
 
 		public static void Update()
 		{
+			stamp++;
+			frame++;
 			deltaTime = paused ? 0f : Time.deltaTime * timeScale;
 			time += deltaTime;
 			if (GameManager.Instance != null && GameManager.Instance.IsPlaying())
@@ -97,8 +108,10 @@ namespace Assets.Scripts.Utility
 
 		public static void FixedUpdate()
 		{
+			stamp++;
 			if (paused) { fixedDeltaTime = 0f; return; }
-			fixedDeltaTime = Time.fixedDeltaTime * timeScale;
+			engineFixedDelta = Time.fixedDeltaTime;
+			fixedDeltaTime = engineFixedDelta * timeScale;
 			tick++;
 			A_Tick?.Invoke();
 		}

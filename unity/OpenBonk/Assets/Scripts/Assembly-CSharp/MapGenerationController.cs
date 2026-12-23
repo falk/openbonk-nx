@@ -914,7 +914,7 @@ public class MapGenerationController : MonoBehaviour
 		Assets.Scripts.Actors.Enemies.Enemy secondTarget = null;
 		if (kind == EWeapon.LightningStaff || kind == EWeapon.BluetoothDagger)
 		{
-			if (kind == EWeapon.LightningStaff) stats[bounceStat] = 1f;
+			if (kind == EWeapon.LightningStaff) { stats[bounceStat] = 1f; player.inventory.playerStats.SetFinal(bounceStat, 1f); }
 			secondTarget = manager.SpawnEnemy(DataManager.Instance.GetEnemyData(Actors.Enemies.EEnemy.Goblin), player.transform.position + player.playerRenderer.transform.forward * 4f, -1, true, canBeElite: false);
 			if (secondTarget != null) secondTarget.enemyMovement.StopMovement();
 		}
@@ -931,7 +931,7 @@ public class MapGenerationController : MonoBehaviour
 		Assets.Scripts.Inventory__Items__Pickups.Weapons.Attacks.WeaponAttack.A_SpawnedProjectileSuccessfully -= onSpawn;
 		Assets.Scripts.Actors.Enemies.Enemy.A_Damage -= onDamage;
 		body.constraints = constraints; manager.enabledWaves = waves;
-		if (kind == EWeapon.LightningStaff) { if (hadBounceStat) stats[bounceStat] = previousBounces; else stats.Remove(bounceStat); }
+		if (kind == EWeapon.LightningStaff) { if (hadBounceStat) stats[bounceStat] = previousBounces; else stats.Remove(bounceStat); player.inventory.playerStats.SetFinal(bounceStat, previousBounces); }
 		foreach (var weapon in disabled) weapon.Enable();
 	}
 

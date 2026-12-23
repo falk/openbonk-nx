@@ -1,3 +1,4 @@
+using Assets.Scripts.Actors.Enemies;
 using Assets.Scripts.Actors.Player;
 using Assets.Scripts.Game.Combat.ConstantAttacks;
 using Assets.Scripts.Inventory__Items__Pickups.Weapons;
@@ -9,6 +10,8 @@ using UnityEngine.UIElements.Experimental;
 
 public class CombatAura : ConstantAttack
 {
+	private static readonly EnemyHits qh = new EnemyHits();
+
 	private float defaultRadius;
 	public ParticleSystem[] particles;
 	private Color[] defaultColors;
@@ -73,22 +76,22 @@ public class CombatAura : ConstantAttack
 		nextCheckDamageTime = MyTime.time + cooldown;
 		var enemyManager = EnemyManager.Instance;
 		if (enemyManager == null) return;
-		int count = EnemyTargeting.GetEnemiesInRadiusSafe(this, transform.position, radius, out Collider[] hits);
+		Vector3 origin = transform.position;
+		int count = EnemyTargeting.Query(qh, origin, radius);
 		int effects = 0;
 		bool useSfx = true;
 		var effectManager = EffectManager.Instance;
 		var player = MyPlayer.Instance;
-		Vector3 origin = transform.position;
 		for (int i = 0; i < count; i++)
 		{
-			Collider hit = hits[i];
-			if (!enemyManager.GetEnemy(hit, out var enemy) || enemy == null || enemy.IsDeadOrDyingNextFrame()) continue;
-			Vector3 direction = (enemy.transform.position - origin).normalized;
+			Enemy enemy = qh.en[i];
+			if (enemy.IsDeadOrDyingNextFrame()) continue;
+			Vector3 direction = (enemy.GetCenterPosition() - origin).normalized;
 			var dc = WeaponUtility.GetDamageContainer(weaponBase, null, enemy, direction);
 			enemy.DamageFromPlayerWeapon(dc);
 			if (effects >= 6) continue;
-			if (effectManager != null && player != null)
-				effectManager.EnemyHitEffect(hit.ClosestPointOnBounds(player.transform.position), direction, true, weaponBase.weaponData.eWeapon, null, useSfx);
+			if (effectManager.HitBudget())
+				effectManager.EnemyHitEffect(enemy.collider.ClosestPointOnBounds(player.transform.position), direction, true, weaponBase.weaponData.eWeapon, null, useSfx);
 			useSfx = false;
 			effects++;
 		}

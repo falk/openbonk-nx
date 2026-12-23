@@ -1,3 +1,4 @@
+using Assets.Scripts.Utility;
 using System;
 using System.Collections.Generic;
 using Assets.Scripts.Actors;
@@ -27,9 +28,12 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Weapons
 
 		private static DamageContainer chainBounceDc = new DamageContainer(0f, "");
 
-		private static List<int> availableIndexes = new List<int>();
+		private static readonly EnemyHits chainHits = new EnemyHits();
 
-		private static readonly HashSet<GameObject> chainVisited = new HashSet<GameObject>();
+		// Enemy.visit holds the number of the last chain that struck it.
+		private static int visitStamp;
+
+		private static readonly Dictionary<GameObject, ChainLightning> chainEffects = new Dictionary<GameObject, ChainLightning>(RefEq<GameObject>.I);
 
 		private static readonly List<Vector3> chainPositions = new List<Vector3>(16);
 
@@ -130,15 +134,15 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Weapons
 			if (weaponBase.weaponData.burstTime <= 0f) return 0f;
 			int quantity = GetAttackQuantity(weaponBase);
 			float speed = PlayerStats.GetStat(EStat.AttackSpeed);
-			float minimum = Mathf.Max(weaponBase.weaponData.minBurstInterval / speed, Time.fixedDeltaTime);
-			return Mathf.Max(Time.fixedDeltaTime, Mathf.Max(weaponBase.weaponData.burstTime / quantity / speed, minimum));
+			float minimum = Mathf.Max(weaponBase.weaponData.minBurstInterval / speed, MyTime.engineFixedDelta);
+			return Mathf.Max(MyTime.engineFixedDelta, Mathf.Max(weaponBase.weaponData.burstTime / quantity / speed, minimum));
 		}
 
 		public static float GetWeaponCooldown(WeaponBase weaponBase)
 		{
 			float speed = weaponBase.GetValue(EStat.AttackSpeed) * PlayerStats.GetStat(EStat.AttackSpeed);
 			float burst = GetAttackQuantity(weaponBase) * GetBurstInterval(weaponBase);
-			return Mathf.Max(Time.fixedDeltaTime, weaponBase.weaponData.endCooldown / speed + burst);
+			return Mathf.Max(MyTime.engineFixedDelta, weaponBase.weaponData.endCooldown / speed + burst);
 		}
 
 		public static float GetCritChance(WeaponBase weaponBase)
@@ -191,22 +195,34 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Weapons
 		{
 			if (weapon.weaponData.isAura) return;
 			WeaponAttack attack = PoolManager.Instance.GetAttack(weapon);
-			if (attack == null) return;
-			attack.gameObject.SetActive(true);
+			if ((object)attack == null) return;
 			var player = GameManager.Instance.GetPlayer();
-			attack.transform.position = player.transform.position + weapon.weaponData.spawnOffset;
+			attack.transform.position = player.tf.position + weapon.weaponData.spawnOffset;
 			attack.SetAttack(weapon, player, damageMultiplier);
 		}
 
 		public static void LightningStrike(Enemy enemy, int bounces, DamageContainer dc, float bounceRange, float bounceProcCoefficient, Color? tint = null, AudioClip sound = null)
 		{
-			GameObject effect = PoolManager.Instance.lightningStrikePool.Get();
-			if (effect != null)
+			SharedEffect shared = tint.HasValue || sound != null ? null : PoolManager.Instance.SharedLightning;
+			if (shared != null)
 			{
-				if (tint.HasValue || sound != null) OpenBonkLightningAppearance.Apply(effect, tint, sound);
-				Vector3 offset = UnityEngine.Random.insideUnitSphere;
-				offset.y = 0f;
-				effect.transform.position = enemy.GetCenterPosition() + offset * 0.25f;
+				if (shared.CanSpawn)
+				{
+					Vector3 offset = UnityEngine.Random.insideUnitSphere;
+					offset.y = 0f;
+					shared.Spawn(enemy.GetCenterPosition() + offset * 0.25f);
+				}
+			}
+			else
+			{
+				GameObject effect = PoolManager.Instance.lightningStrikePool.Get();
+				if (effect != null)
+				{
+					if (tint.HasValue || sound != null) OpenBonkLightningAppearance.Apply(effect, tint, sound);
+					Vector3 offset = UnityEngine.Random.insideUnitSphere;
+					offset.y = 0f;
+					effect.transform.position = enemy.GetCenterPosition() + offset * 0.25f;
+				}
 			}
 			enemy.DamageFromPlayerWeapon(dc);
 			if (bounces > 0) ChainLightning(enemy, bounces, bounceRange, dc, bounceProcCoefficient, tint);
@@ -214,38 +230,43 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Weapons
 
 		private static void ChainLightning(Enemy initialEnemy, int numBounces, float bounceRange, DamageContainer sourceDc, float bounceProcCoefficient, Color? tint)
 		{
-			chainVisited.Clear();
-			chainVisited.Add(initialEnemy.gameObject);
+			int stamp = ++visitStamp;
+			initialEnemy.visit = stamp;
 			Vector3 position = initialEnemy.GetCenterPosition();
 			chainPositions.Clear();
 			chainPositions.Add(position);
 			float damage = sourceDc.damage * 0.5f;
-			var enemyManager = Assets.Scripts.Managers.EnemyManager.Instance;
+			Enemy[] near = chainHits.en;
 			for (int bounce = 0; bounce < numBounces; bounce++)
 			{
-				int count = EnemyTargeting.GetEnemiesInRadiusSafe(null, position, bounceRange, out Collider[] candidates);
-				availableIndexes.Clear();
+				int count = EnemyTargeting.Query(chainHits, position, bounceRange);
+				int available = 0;
 				for (int i = 0; i < count; i++)
 				{
-					Collider c = candidates[i];
-					if (c != null && !chainVisited.Contains(c.gameObject)) availableIndexes.Add(i);
+					Enemy e = near[i];
+					if (e.visit != stamp) near[available++] = e;
 				}
-				if (availableIndexes.Count == 0) break;
-				int selected = availableIndexes[UnityEngine.Random.Range(0, availableIndexes.Count)];
-				if (!enemyManager.GetEnemy(candidates[selected], out Enemy target)) break;
+				if (available == 0) break;
+				Enemy target = near[UnityEngine.Random.Range(0, available)];
+				if (target.IsDeadOrDyingNextFrame()) break;
 				position = target.GetCenterPosition();
 				chainPositions.Add(position);
 				chainBounceDc.Reuse(bounceProcCoefficient, sourceDc.damageSource);
 				chainBounceDc.damage = damage;
 				chainBounceDc.enemy = target;
 				chainBounceDc.element = EElement.Lightning;
+				target.visit = stamp;
 				target.DamageFromPlayerOther(chainBounceDc);
-				chainVisited.Add(target.gameObject);
 			}
 			if (chainPositions.Count > 1)
 			{
 				GameObject effect = PoolManager.Instance.chainLightningPool.Get();
-				if (effect != null) { if (tint.HasValue) OpenBonkLightningAppearance.Apply(effect, tint, null); effect.GetComponent<ChainLightning>().Set(chainPositions); }
+				if ((object)effect != null)
+				{
+					if (tint.HasValue) OpenBonkLightningAppearance.Apply(effect, tint, null);
+					if (!chainEffects.TryGetValue(effect, out ChainLightning chain)) chainEffects[effect] = chain = effect.GetComponent<ChainLightning>();
+					chain.Set(chainPositions);
+				}
 			}
 		}
 	}

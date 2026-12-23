@@ -12,6 +12,8 @@ using UnityEngine.UIElements.Experimental;
 
 public class ProjectileDragonsBreath : ConstantAttack
 {
+	private static readonly EnemyHits qh = new EnemyHits();
+
 	public ParticleSystem ps;
 	public AudioSource sfx;
 	public AudioClip sfxStart;
@@ -23,7 +25,7 @@ public class ProjectileDragonsBreath : ConstantAttack
 	private float stopTime;
 	private float previousStopTime;
 	private float stopHitboxTime;
-	private Dictionary<Collider, float> enemyHitCooldowns = new Dictionary<Collider, float>();
+	private Dictionary<Enemy, float> enemyHitCooldowns = new Dictionary<Enemy, float>(RefEq<Enemy>.I);
 	private float enemyHitCooldown = .25f;
 	private float hitboxCooldown = .06f;
 	private float nextHitboxTime;
@@ -61,21 +63,21 @@ public class ProjectileDragonsBreath : ConstantAttack
 	private void Update()
 	{
 		if (MyTime.paused) return;
-		if (MyPlayer.Instance != null) transform.position = MyPlayer.Instance.transform.position;
+		if (MyPlayer.Instance != null) transform.position = MyPlayer.Instance.tf.position;
 		SizeUpdate();
 		UpdateSfx();
 	}
 
 	private void FindClosestTarget()
 	{
-		int count = EnemyTargeting.GetEnemiesInRadiusSafe(this, transform.position, range + 5f, out Collider[] hits);
+		Vector3 origin = transform.position;
+		int count = EnemyTargeting.Query(qh, origin, range + 5f);
 		float closest = float.MaxValue;
 		for (int i = 0; i < count; i++)
 		{
-			var hit = hits[i];
-			if (hit == null) continue;
-			float distance = Vector3.Distance(transform.position, hit.transform.position);
-			if (distance >= closest || EnemyManager.Instance == null || !EnemyManager.Instance.GetEnemy(hit, out var enemy)) continue;
+			Enemy enemy = qh.en[i];
+			float distance = (enemy.GetCenterPosition() - origin).sqrMagnitude;
+			if (distance >= closest || enemy.IsDeadOrDyingNextFrame()) continue;
 			enemyTarget = enemy;
 			closest = distance;
 		}
@@ -96,7 +98,7 @@ public class ProjectileDragonsBreath : ConstantAttack
 				if (targetDirection != Vector3.zero) desired = Quaternion.LookRotation(targetDirection);
 				if (enemyTarget.IsDeadOrDyingNextFrame()) enemyTarget = null;
 			}
-			transform.rotation = Quaternion.RotateTowards(transform.rotation, desired, rotationSpeed * Time.fixedDeltaTime);
+			transform.rotation = Quaternion.RotateTowards(transform.rotation, desired, rotationSpeed * MyTime.engineFixedDelta);
 			attackDir = transform.forward;
 		}
 		if (!isActive && MyTime.time >= stopHitboxTime) return;
@@ -115,14 +117,12 @@ public class ProjectileDragonsBreath : ConstantAttack
 
 	private bool HitEnemy(Collider collider)
 	{
-		if (collider == null || EnemyManager.Instance == null || MyPlayer.Instance == null) return false;
-		if (enemyHitCooldowns.TryGetValue(collider, out float lastTime) && MyTime.time - lastTime < enemyHitCooldown) return false;
-		if (!EnemyManager.Instance.GetEnemy(collider, out var enemy) || enemy == null || enemy.IsDead()) return false;
-		Vector3 direction = (enemy.GetCenterPosition() - MyPlayer.Instance.transform.position).normalized;
+		if (!EnemyManager.Instance.GetEnemy(collider, out Enemy enemy)) return false;
+		if (enemyHitCooldowns.TryGetValue(enemy, out float lastTime) && MyTime.time - lastTime < enemyHitCooldown) return false;
+		Vector3 direction = (enemy.GetCenterPosition() - MyPlayer.Instance.tf.position).normalized;
 		enemy.DamageFromPlayerWeapon(WeaponUtility.GetDamageContainer(weaponBase, null, enemy, direction));
-		if (EffectManager.Instance != null)
-			EffectManager.Instance.EnemyHitEffect(collider.ClosestPoint(transform.position), direction, true, weaponBase.weaponData.eWeapon, null, true);
-		enemyHitCooldowns[collider] = MyTime.time;
+		if (EffectManager.Instance.HitBudget()) EffectManager.Instance.HitFx(enemy, transform.position, direction, weaponBase.weaponData.eWeapon, true);
+		enemyHitCooldowns[enemy] = MyTime.time;
 		return true;
 	}
 

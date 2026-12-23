@@ -1,3 +1,4 @@
+using Assets.Scripts.Actors.Enemies;
 using System;
 using Assets.Scripts.Actors;
 using Assets.Scripts.Inventory__Items__Pickups.Stats;
@@ -14,6 +15,8 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Items.ItemImplementations
 {
 	public class ItemToxicBarrel : ItemBase
 	{
+		private static readonly EnemyHits qh = new EnemyHits();
+
 		public static Action<float> A_OnUse;
 
 		private float radius;
@@ -61,9 +64,9 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Items.ItemImplementations
 		{
 			if (MyPlayer.Instance == null || EnemyManager.Instance == null) return;
 			float actualRadius = radius * PlayerStats.GetStat(EStat.SizeMultiplier);
-			int count = EnemyTargeting.GetEnemiesInRadiusSafe(this, MyPlayer.Instance.transform.position, actualRadius, out Collider[] targets);
+			int count = EnemyTargeting.Query(qh, MyPlayer.Instance.tf.position, actualRadius);
 			for (int i = 0; i < count; i++)
-				if (EnemyManager.Instance.GetEnemy(targets[i], out var enemy)) enemy.AddDebuff(EDebuff.Poison, null, poisonDuration, poisonStacks);
+				if (!qh.en[i].IsDeadOrDyingNextFrame()) qh.en[i].AddDebuff(EDebuff.Poison, null, poisonDuration, poisonStacks);
 			A_OnUse?.Invoke(actualRadius);
 		}
 

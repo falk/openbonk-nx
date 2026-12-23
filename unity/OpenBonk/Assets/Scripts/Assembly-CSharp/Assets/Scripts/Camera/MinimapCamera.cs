@@ -86,6 +86,20 @@ namespace Assets.Scripts.Camera
 
 		private void Update()
 		{
+#if OPENBONK_SWITCH
+			// Every third frame, in the normal camera pass. Camera.Render() from here would
+			// open the GPU frame early and wait until the previous one is submitted.
+			bool draw = false;
+			UpdateMinimap(ref draw);
+			if (minimapCamera != null && minimapCamera.enabled != draw) minimapCamera.enabled = draw;
+#else
+			bool draw = true;
+			UpdateMinimap(ref draw);
+#endif
+		}
+
+		private void UpdateMinimap(ref bool draw)
+		{
 			if (MyPlayer.Instance != null && minimapCamera != null)
 			{
 				MyPlayer player = MyPlayer.Instance;
@@ -107,8 +121,7 @@ namespace Assets.Scripts.Camera
 					TrySpotBossSpawner();
 					UpdateArrows();
 					UpdateEnemyMinimapIcons();
-					if (minimapCamera.gameObject.activeInHierarchy)
-						minimapCamera.Render();
+					draw = true;
 				}
 #else
 				TrySpotBossSpawner();

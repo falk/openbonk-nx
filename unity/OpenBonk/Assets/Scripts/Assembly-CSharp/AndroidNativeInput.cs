@@ -49,8 +49,13 @@ public static class AndroidNativeInput
 		return CombineMoveAxis((positive ? 1f : 0f) - (negative ? 1f : 0f), device);
 	}
 	internal static float UiAxis(string axis) => ResolveUiAxis(axis, AndroidDeviceInput.HasControllerAxes,
-		AndroidDeviceInput.Move, Input.GetKey, Input.GetAxisRaw);
-	private static Vector2 MoveStick()
+		AndroidDeviceInput.Move, KeyHeld, AxisRaw);
+#if UNITY_ANDROID && !UNITY_EDITOR
+	private static Vector2 MoveStick() => moveStick;
+#else
+	private static Vector2 MoveStick() => ReadMoveStick();
+#endif
+	private static Vector2 ReadMoveStick()
 	{
 		var legacy = ApplyMoveStickDeadZone(new Vector2(Input.GetAxisRaw("NativeStickMoveHorizontal"), Input.GetAxisRaw("NativeStickMoveVertical")));
 		return new Vector2(CombineMoveAxis(legacy.x, AndroidDeviceInput.Move.x), CombineMoveAxis(legacy.y, AndroidDeviceInput.Move.y));
@@ -88,46 +93,64 @@ public static class AndroidNativeInput
 	private static readonly TriggerState resetButton = new TriggerState();
 	private static readonly TriggerState wallrunButton = new TriggerState();
 
-	private static float BoundAnalog(string action, float left, float right)
-	{
-		if (AndroidControllerBindings.TryGet(action, out int button)) return AndroidControllerActivators.Consumes(button) ? 0f : button == 6 ? left : button == 7 ? right : 0f;
-		return Matches(action, "Aim") && !AndroidControllerActivators.Consumes(6) ? left : Matches(action, "MapOverlay") && !AndroidControllerActivators.Consumes(7) ? right : 0f;
-	}
-
 	private static int lastTouchCount;
+
+	// The seven gameplay actions as tables, so the once-per-frame sampling compares no
+	// strings. Same order as AndroidControllerBindings.Actions.
+	private const int JumpAction = 0, AimAction = 3, WallrunAction = 6;
+	private static readonly string[] actionNames = { "Jump", "Interact", "Slide", "Aim", "QuickReset", "MapOverlay", "Wallrun" };
+	private static readonly KeyCode[] actionKeys = { KeyCode.Space, KeyCode.E, KeyCode.LeftControl, KeyCode.Mouse1, KeyCode.R, KeyCode.Tab, KeyCode.None };
+	private static readonly int[] actionPad = { 0, 2, 1, 3, -1, 7, -1 }, actionPad2 = { 5, -1, 4, 6, -1, -1, -1 }, actionAnalog = { -1, -1, -1, 6, -1, 7, -1 };
+	private static readonly TriggerState[] actionStates = { jumpButton, interactButton, slideButton, aimTrigger, resetButton, mapTrigger, wallrunButton };
+	private static readonly int[] bound = new int[7];	// -1: no override
+	private static int boundVersion = -1;
+
+	private static bool PadHeld(int button, int consumed)
+	{
+		return button >= 0 && (button > 7 || (consumed & (1 << button)) == 0) && Input.GetKey((KeyCode)((int)KeyCode.JoystickButton0 + button));
+	}
 
 	internal static void SampleTriggers()
 	{
 		AndroidDeviceInput.Sample();
 		int touchCount = Input.touchCount;
-		if (touchCount > 0 || lastTouchCount > 0)
+		bool touch = touchCount > 0 || lastTouchCount > 0;
+		if (touch)
 		{
 			AndroidTouchInput.Sample();
 			lastTouchCount = touchCount;
 		}
 		float left = Input.GetAxisRaw("NativeAimTrigger"), right = Input.GetAxisRaw("NativeMapTrigger");
 		AndroidControllerActivators.Sample(left, right);
-		SampleAction(aimTrigger, "Aim", left, right);
-		SampleAction(mapTrigger, "MapOverlay", left, right);
-		SampleAction(jumpButton, "Jump", left, right);
-		physicalJumpButton.Sample(IsButtonPressed("Jump", Input.GetKey, Input.GetKey) || AndroidControllerActivators.Held("Jump"), BoundAnalog("Jump", left, right));
-		SampleAction(interactButton, "Interact", left, right);
-		SampleAction(slideButton, "Slide", left, right);
-		SampleAction(resetButton, "QuickReset", left, right);
-		SampleAction(wallrunButton, "Wallrun", left, right);
+		int consumed = AndroidControllerActivators.ConsumedMask;
+		if (boundVersion != AndroidControllerBindings.Version || boundVersion < 1) boundVersion = AndroidControllerBindings.Fill(bound);
+		for (int i = 0; i < 7; i++)
+		{
+			string name = actionNames[i];
+			int button = bound[i];
+			bool held;
+			if (i == AimAction && AndroidDeviceInput.MouseCaptured) held = AndroidDeviceInput.MouseAim;
+			else held = i != WallrunAction && Input.GetKey(actionKeys[i]);
+			if (!held) held = button != -1 ? PadHeld(button, consumed) : PadHeld(actionPad[i], consumed) || PadHeld(actionPad2[i], consumed);
+			if (!held && consumed != 0) held = AndroidControllerActivators.Held(name);
+			int axis = button != -1 ? button : actionAnalog[i];
+			float analog = axis == 6 && (consumed & 64) == 0 ? left : axis == 7 && (consumed & 128) == 0 ? right : 0f;
+			if (i == JumpAction) physicalJumpButton.Sample(held, analog);
+			TriggerState state = actionStates[i];
+			bool wasHeld = state.held;
+			state.Sample(held || (touch && AndroidTouchInput.Held(name)), analog);
+			// Preserve a tap that began and ended between two input samples.
+			if (touch && !wasHeld && !state.held && AndroidTouchInput.Down(name) && AndroidTouchInput.Up(name))
+				state.down = state.up = true;
+		}
+#if UNITY_ANDROID && !UNITY_EDITOR
+		moveStick = ReadMoveStick();
+#endif
 	}
+	private static Vector2 moveStick;
 
 	internal static bool PhysicalJumpDown => physicalJumpButton.down;
 	internal static bool PhysicalJumpHeld => physicalJumpButton.held;
-
-	private static void SampleAction(TriggerState state, string action, float left, float right)
-	{
-		bool wasHeld = state.held;
-		state.Sample(IsButtonPressed(action, Input.GetKey, Input.GetKey) || AndroidTouchInput.Held(action) || AndroidControllerActivators.Held(action), BoundAnalog(action, left, right));
-		// Preserve a tap that began and ended between two input samples.
-		if (!wasHeld && !state.held && AndroidTouchInput.Down(action) && AndroidTouchInput.Up(action))
-			state.down = state.up = true;
-	}
 
 	private static TriggerState SampledAction(string action)
 	{
@@ -180,31 +203,31 @@ public static class AndroidNativeInput
 	public static bool GetButton(string action)
 	{
 #if UNITY_ANDROID && !UNITY_EDITOR
-		if (AndroidControllerBindings.IsListening && Matches(action, "UISubmit", "UICancel", "UIAbort", "UIShoulderLeft", "UIShoulderRight")) return false;
+		if (AndroidControllerBindings.IsListening && IsMenuAction(action)) return false;
 		if (Matches(action, "UISubmit") && Input.GetKey(KeyCode.JoystickButton10)) return false;
 		var sampled = SampledAction(action); if (sampled != null) return sampled.held;
 #endif
-		return IsButtonPressed(action, Input.GetKey, Input.GetKey);
+		return IsButtonPressed(action, KeyHeld, KeyHeld);
 	}
 
 	public static bool GetButtonDown(string action)
 	{
 #if UNITY_ANDROID && !UNITY_EDITOR
-		if (AndroidControllerBindings.IsListening && Matches(action, "UISubmit", "UICancel", "UIAbort", "UIShoulderLeft", "UIShoulderRight")) return false;
+		if (AndroidControllerBindings.IsListening && IsMenuAction(action)) return false;
 		if (Matches(action, "UISubmit") && Input.GetKeyDown(KeyCode.JoystickButton10)) return false;
 		var sampled = SampledAction(action); if (sampled != null) return sampled.down;
 #endif
-		return IsButtonPressed(action, Input.GetKeyDown, Input.GetKeyDown);
+		return IsButtonPressed(action, KeyDown, KeyDown);
 	}
 
 	public static bool GetButtonUp(string action)
 	{
 #if UNITY_ANDROID && !UNITY_EDITOR
-		if (AndroidControllerBindings.IsListening && Matches(action, "UISubmit", "UICancel", "UIAbort", "UIShoulderLeft", "UIShoulderRight")) return false;
+		if (AndroidControllerBindings.IsListening && IsMenuAction(action)) return false;
 		if (Matches(action, "UISubmit") && Input.GetKeyUp(KeyCode.JoystickButton10)) return false;
 		var sampled = SampledAction(action); if (sampled != null) return sampled.up;
 #endif
-		return IsButtonPressed(action, Input.GetKeyUp, Input.GetKeyUp);
+		return IsButtonPressed(action, KeyUp, KeyUp);
 	}
 
 	private static bool IsButtonPressed(string action, Func<KeyCode, bool> keyQuery, Func<KeyCode, bool> joystickQuery)
@@ -268,28 +291,22 @@ public static class AndroidNativeInput
 		return false;
 	}
 
-	private static bool Gamepad(string action, Func<KeyCode, bool> query, params KeyCode[] defaults)
+	private static bool Gamepad(string action, Func<KeyCode, bool> query, KeyCode first = KeyCode.None, KeyCode second = KeyCode.None)
 	{
 		if (AndroidControllerBindings.TryGet(action, out int button)) return button >= 0 && !AndroidControllerActivators.Consumes(button) && query((KeyCode)((int)KeyCode.JoystickButton0 + button));
-		foreach (KeyCode key in defaults) if (!AndroidControllerActivators.Consumes((int)key - (int)KeyCode.JoystickButton0) && query(key)) return true;
-		return false;
+		return first != KeyCode.None && !AndroidControllerActivators.Consumes((int)first - (int)KeyCode.JoystickButton0) && query(first)
+			|| second != KeyCode.None && !AndroidControllerActivators.Consumes((int)second - (int)KeyCode.JoystickButton0) && query(second);
 	}
 
-	private static bool Matches(string action, params string[] names)
+	private static bool Matches(string action, string name)
 	{
-		if (action == null)
-		{
-			return false;
-		}
-		for (int i = 0; i < names.Length; i++)
-		{
-			if (string.Equals(action, names[i], StringComparison.OrdinalIgnoreCase))
-			{
-				return true;
-			}
-		}
-		return false;
+		return (object)action == (object)name || (action != null && action.Length == name.Length && string.Equals(action, name, StringComparison.OrdinalIgnoreCase));
 	}
+	private static bool Matches(string action, string a, string b) => Matches(action, a) || Matches(action, b);
+	private static bool IsMenuAction(string action) => Matches(action, "UISubmit", "UICancel") || Matches(action, "UIAbort") || Matches(action, "UIShoulderLeft", "UIShoulderRight");
+	// Method groups would allocate a new delegate at every use.
+	private static readonly Func<KeyCode, bool> KeyHeld = Input.GetKey, KeyDown = Input.GetKeyDown, KeyUp = Input.GetKeyUp;
+	private static readonly Func<string, float> AxisRaw = Input.GetAxisRaw;
 }
 
 #if UNITY_ANDROID && !UNITY_EDITOR

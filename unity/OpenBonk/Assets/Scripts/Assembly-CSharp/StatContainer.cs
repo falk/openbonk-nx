@@ -15,7 +15,4 @@ public class StatContainer : MonoBehaviour
 	{
 	}
 
-	private void Update()
-	{
-	}
 }

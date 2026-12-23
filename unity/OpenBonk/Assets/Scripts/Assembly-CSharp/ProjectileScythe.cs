@@ -1,3 +1,4 @@
+using Assets.Scripts.Actors.Enemies;
 using System.Collections.Generic;
 using Assets.Scripts.Actors.Player;
 using Assets.Scripts.Inventory__Items__Pickups.Weapons;
@@ -38,7 +39,7 @@ public class ProjectileScythe : ProjectileBase
 		{
 			nextHitIsBig = false;
 			projectileRadius *= bigHitMultiplierSize;
-			transform.localScale *= bigHitMultiplierSize;
+			tf.localScale *= bigHitMultiplierSize;
 		}
 		if (ps != null)
 		{
@@ -49,7 +50,7 @@ public class ProjectileScythe : ProjectileBase
 			main.startColor = color;
 		}
 		Transform renderer = MyPlayer.Instance.playerRenderer.transform;
-		transform.SetPositionAndRotation(MyPlayer.Instance.transform.position + renderer.forward + Vector3.up * weaponBase.weaponData.spawnOffset.y, renderer.rotation);
+		tf.SetPositionAndRotation(MyPlayer.Instance.tf.position + renderer.forward + Vector3.up * weaponBase.weaponData.spawnOffset.y, renderer.rotation);
 		CheckZone(weaponBase, projectileRadius, weaponAttack.prefabHit);
 		useAudio = true;
 		return true;
@@ -58,19 +59,19 @@ public class ProjectileScythe : ProjectileBase
 	public void CheckZone(WeaponBase weaponBase, float radius, GameObject hitEffect = null)
 	{
 		if (weaponBase == null || EnemyManager.Instance == null || MyPlayer.Instance == null) return;
-		Vector3 offset = transform.right * colliderOffset.x + transform.up * colliderOffset.y + transform.forward * colliderOffset.z;
-		int count = EnemyTargeting.GetEnemiesInRadiusSafe(this, transform.position + offset * WeaponUtility.GetAttackSizeMultiplier(weaponBase), radius, out Collider[] colliders);
+		Vector3 offset = tf.right * colliderOffset.x + tf.up * colliderOffset.y + tf.forward * colliderOffset.z;
+		int count = EnemyTargeting.Query(qh, tf.position + offset * WeaponUtility.GetAttackSizeMultiplier(weaponBase), radius);
 		effectHits = new List<MeleeHit>();
 		bool scheduleEffect = hitEffect != null;
 		for (int i = 0; i < count; i++)
 		{
-			Collider collider = colliders[i];
-			if (!EnemyManager.Instance.GetEnemy(collider, out var enemy) || enemy == null) continue;
-			Vector3 direction = (enemy.GetCenterPosition() - MyPlayer.Instance.transform.position).normalized;
+			Enemy enemy = qh.en[i];
+			if (enemy.IsDeadOrDyingNextFrame()) continue;
+			Vector3 direction = (enemy.GetCenterPosition() - MyPlayer.Instance.tf.position).normalized;
 			var dc = WeaponUtility.GetDamageContainer(weaponBase, this, enemy, direction);
 			if (isThisHitBig) dc.damage *= bigHitMultiplierDamage;
 			enemy.DamageFromPlayerWeapon(dc);
-			effectHits.Add(new MeleeHit(collider.ClosestPoint(transform.position), dc.direction));
+			effectHits.Add(new MeleeHit(enemy.collider.ClosestPoint(tf.position), dc.direction));
 			if (scheduleEffect) { Invoke(nameof(SpawnEffect), .1f); scheduleEffect = false; }
 			if (!nextHitIsBig && enemy.IsDead() && enemy.IsElite() && MyTime.time >= nextBigHitReadyTime)
 			{
@@ -88,13 +89,13 @@ public class ProjectileScythe : ProjectileBase
 			useAudio = false;
 		}
 	}
-	protected override Vector3 GetMovementDirection() { return transform.forward; }
+	protected override Vector3 GetMovementDirection() { return tf.forward; }
 	protected override void MyFixedUpdate() { }
 	protected override void MyUpdate()
 	{
 		if (MyPlayer.Instance == null || MyPlayer.Instance.playerRenderer == null || weaponBase == null) return;
 		Transform renderer = MyPlayer.Instance.playerRenderer.transform;
-		transform.SetPositionAndRotation(MyPlayer.Instance.transform.position + renderer.forward + Vector3.up * weaponBase.weaponData.spawnOffset.y, renderer.rotation);
+		tf.SetPositionAndRotation(MyPlayer.Instance.tf.position + renderer.forward + Vector3.up * weaponBase.weaponData.spawnOffset.y, renderer.rotation);
 	}
 	protected override void FindMovementDirection() { }
 	private float GetRadius() { return projectileRadius; }

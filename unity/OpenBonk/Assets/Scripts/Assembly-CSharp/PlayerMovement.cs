@@ -673,9 +673,6 @@ public class PlayerMovement : MonoBehaviour
 		rb.velocity = Vector3.zero;
 	}
 
-	private void Update()
-	{
-	}
 
 	private void NoclipMovement()
 	{
@@ -708,8 +705,9 @@ public class PlayerMovement : MonoBehaviour
 
 	private void OnCollisionEnter(Collision other)
 	{
-		ContactPoint contact = other.contacts[0];
-		if ((whatIsGround.value & (1 << other.gameObject.layer)) == 0 || !IsFloor(contact.normal)) return;
+		if ((whatIsGround.value & (1 << other.gameObject.layer)) == 0) return;
+		ContactPoint contact = other.GetContact(0);
+		if (!IsFloor(contact.normal)) return;
 		FrictionModifier friction = other.gameObject.GetComponent<FrictionModifier>();
 		surface = friction != null ? friction.frictionSurface : FrictionModifier.EFrictionSurface.Normal;
 		if (!grounded)
@@ -777,8 +775,10 @@ public class PlayerMovement : MonoBehaviour
 	private void OnCollisionStay(Collision other)
 	{
 		if ((whatIsGround.value & (1 << other.gameObject.layer)) == 0) return;
-		foreach (ContactPoint contact in other.contacts)
+		int contacts = other.contactCount;
+		for (int i = 0; i < contacts; i++)
 		{
+			ContactPoint contact = other.GetContact(i);
 			Vector3 contactNormal = contact.normal;
 			Vector3 normal = new Vector3(contactNormal.x, Mathf.Abs(contactNormal.y), contactNormal.z);
 			if (IsWall(normal)) lastTouchedWallTime = Assets.Scripts.Utility.MyTime.time;

@@ -18,8 +18,6 @@ public class ProjectileExploding : ProjectileBasic
 
 	private bool exploded;
 
-	private static int enemyLayer = -1;
-
 	protected override bool TryInit(int projectileIndex)
 	{
 		exploded = false;
@@ -28,9 +26,23 @@ public class ProjectileExploding : ProjectileBasic
 
 	protected override bool CheckCollision(Collider collider, Vector3 normal)
 	{
-		if (exploded || collider == null || GameManager.Instance == null || (GameManager.Instance.whatIsProjectileRaycast.value & (1 << collider.gameObject.layer)) == 0) return false;
+		if (exploded || (object)collider == null) return false;
+		int layer = collider.gameObject.layer;
+		Enemy direct = null;
+		if (layer == Layers.Enemy) EnemyManager.Instance.GetEnemy(collider, out direct);
+		return Explode(layer, direct);
+	}
+
+	protected override bool CollideEnemy(Enemy enemy)
+	{
+		return Explode(Layers.Enemy, enemy);
+	}
+
+	private bool Explode(int layer, Enemy direct)
+	{
+		if (exploded || (GameManager.Instance.whatIsProjectileRaycast.value & (1 << layer)) == 0) return false;
 		exploded = true;
-		Hitscan(collider);
+		Hitscan(direct);
 		ProjectileDone();
 		EWeapon weapon = weaponBase.weaponData.eWeapon;
 		if (!FxUtility.weaponCooldowns.ContainsKey(weapon)) FxUtility.weaponCooldowns.Add(weapon, 0f);
@@ -40,35 +52,31 @@ public class ProjectileExploding : ProjectileBasic
 			if (PoolManager.Instance != null)
 			{
 				GameObject effect = PoolManager.Instance.GetProjectileDoneFx(weapon, explosionEffect);
-				if (effect != null) effect.transform.position = transform.position;
+				if (effect != null) effect.transform.position = tf.position;
 			}
 		}
 		return true;
 	}
 
-	private void Hitscan(Collider collider)
+	private void Hitscan(Enemy direct)
 	{
-		if (enemyLayer < 0) enemyLayer = LayerMask.NameToLayer("Enemy");
-		var enemyManager = EnemyManager.Instance;
-		Enemy direct = null;
-		if (collider.gameObject.layer == enemyLayer) enemyManager.GetEnemy(collider, out direct);
-		Vector3 origin = transform.position;
-		int count = EnemyTargeting.GetEnemiesInRadiusSafe(this, origin, explosionRadius * WeaponUtility.GetAttackSizeMultiplier(weaponBase), out Collider[] targets);
-		Vector3 playerPos = MyPlayer.Instance.transform.position;
+		Vector3 origin = tf.position;
+		int count = EnemyTargeting.Query(qh, origin, explosionRadius * WeaponUtility.GetAttackSizeMultiplier(weaponBase));
+		Vector3 playerPos = MyPlayer.Instance.tf.position;
 		bool first = true;
 		int fxCount = 0;
 		for (int i = 0; i < count; i++)
 		{
-			Collider targetCollider = targets[i];
-			if (!enemyManager.GetEnemy(targetCollider, out Enemy enemy)) continue;
+			Enemy enemy = qh.en[i];
+			if (enemy.IsDeadOrDyingNextFrame()) continue;
 			Vector3 center = enemy.GetCenterPosition();
 			Vector3 direction = (center - playerPos).normalized;
 			DamageContainer dc = WeaponUtility.GetDamageContainer(weaponBase, this, enemy, direction);
-			if (direct != null && direct != enemy) dc.damage *= 0.75f;
+			if ((object)direct != null && (object)direct != (object)enemy) dc.damage *= 0.75f;
 			enemy.DamageFromPlayerWeapon(dc);
 			if (fxCount < 4)
 			{
-				weaponAttack.ProjectileHit(fxCount == 0 ? targetCollider.ClosestPoint(origin) : center, dc.direction, true, first);
+				if (weaponAttack.WantsHit()) weaponAttack.ProjectileHit(fxCount == 0 ? enemy.collider.ClosestPoint(origin) : center, dc.direction, true, first);
 				fxCount++;
 			}
 			first = false;

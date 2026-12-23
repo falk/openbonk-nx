@@ -1,3 +1,4 @@
+using Assets.Scripts.Actors.Enemies;
 using Assets.Scripts.Actors.Player;
 using Assets.Scripts.Game.Combat.EnemyDebuffs;
 using Assets.Scripts.Game.Combat.ConstantAttacks;
@@ -10,6 +11,8 @@ using UnityEngine.UIElements.Experimental;
 
 public class IceAura : ConstantAttack
 {
+	private static readonly EnemyHits qh = new EnemyHits();
+
 	private float defaultRadius;
 	public AttackMuzzle attackMuzzle;
 	private float radius;
@@ -92,18 +95,18 @@ public class IceAura : ConstantAttack
 		if (weaponBase == null || MyTime.time < nextCheckDamageTime) return;
 		nextCheckDamageTime = MyTime.time + cooldown;
 		if (attackMuzzle != null) attackMuzzle.Play();
-		int count = EnemyTargeting.GetEnemiesInRadiusSafe(this, transform.position, radius, out Collider[] hits);
+		Vector3 origin = transform.position;
+		int count = EnemyTargeting.Query(qh, origin, radius);
 		bool useSfx = true;
 		for (int i = 0; i < count; i++)
 		{
-			Collider hit = hits[i];
-			if (EnemyManager.Instance == null || !EnemyManager.Instance.GetEnemy(hit, out var enemy) || enemy == null || enemy.IsDeadOrDyingNextFrame()) continue;
-			Vector3 direction = (enemy.transform.position - transform.position).normalized;
+			Enemy enemy = qh.en[i];
+			if (enemy.IsDeadOrDyingNextFrame()) continue;
+			Vector3 direction = (enemy.GetCenterPosition() - origin).normalized;
 			var dc = WeaponUtility.GetDamageContainer(weaponBase, null, enemy, direction);
 			enemy.DamageFromPlayerWeapon(dc);
 			enemy.AddDebuff(EDebuff.Freeze, dc, GetFreezeTime());
-			if (EffectManager.Instance != null && MyPlayer.Instance != null)
-				EffectManager.Instance.EnemyHitEffect(hit.ClosestPoint(MyPlayer.Instance.transform.position), direction, true, weaponBase.weaponData.eWeapon, null, useSfx);
+			EffectManager.Instance.HitFx(enemy, MyPlayer.Instance.tf.position, direction, weaponBase.weaponData.eWeapon, useSfx);
 			useSfx = false;
 		}
 	}

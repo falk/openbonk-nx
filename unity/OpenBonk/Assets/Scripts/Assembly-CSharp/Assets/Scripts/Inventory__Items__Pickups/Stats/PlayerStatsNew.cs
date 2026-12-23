@@ -24,6 +24,11 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Stats
 
 		public Dictionary<EStat, StatComponents> statValuesMap;
 
+		// Same values as GetStat() and statValuesMap, indexed by EStat, for the per-hit readers.
+		public readonly float[] fin = new float[64];
+
+		public readonly StatComponents[] comp = new StatComponents[64];
+
 		private PlayerInventory playerInventory;
 
 		public static Action<EStat> A_StatUpdate;
@@ -50,7 +55,8 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Stats
 				stats.Add(stat, baseValue);
 				rawStats.Add(stat, baseValue);
 				statToShopItems[stat] = new HashSet<EShopItem>();
-				statValuesMap[stat] = new StatComponents();
+				statValuesMap[stat] = comp[(int)stat] = new StatComponents();
+				SetFinal(stat, baseValue);
 			}
 			foreach (EStat stat in Enum.GetValues(typeof(EStat))) UpdateStat(stat);
 			PlayerStatusEffects.A_StatusModifiedStat += QueueUpdateStat;
@@ -128,7 +134,9 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Stats
 			float additiveValue = addition + 1f;
 			float rawValue = baseValue * additiveValue * multiplication;
 			rawStats[stat] = rawValue;
-			stats[stat] = CheckFinalValue(stat, rawValue);
+			float finalValue = CheckFinalValue(stat, rawValue);
+			stats[stat] = finalValue;
+			SetFinal(stat, finalValue);
 			statValuesMap[stat].SetValues(baseValue, additiveValue, multiplication);
 			A_StatUpdate?.Invoke(stat);
 		}
@@ -160,12 +168,16 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Stats
 			return index >= 0 && index < baseValues.Length ? baseValues[index] : 0f;
 		}
 
+		internal void SetFinal(EStat stat, float value)
+		{
+			if (stat == EStat.MaxHealth) value = Mathf.Max(1f, value);
+			else if (stat == EStat.Projectiles || stat == EStat.ProjectileBounces) value = Mathf.FloorToInt(value);
+			fin[(int)stat] = value;
+		}
+
 		public float GetStat(EStat stat)
 		{
-			float value = stats[stat];
-			if (stat == EStat.MaxHealth) return Mathf.Max(1f, value);
-			if (stat == EStat.Projectiles || stat == EStat.ProjectileBounces) return Mathf.FloorToInt(value);
-			return value;
+			return fin[(int)stat];
 		}
 
 		public float GetRawStat(EStat stat)

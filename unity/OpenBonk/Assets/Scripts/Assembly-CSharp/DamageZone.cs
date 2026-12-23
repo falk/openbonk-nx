@@ -6,6 +6,8 @@ using UnityEngine;
 
 public class DamageZone : MonoBehaviour
 {
+	private static readonly EnemyHits qh = new EnemyHits();
+
 	private WeaponBase weaponBase;
 
 	public float cooldown;
@@ -36,14 +38,14 @@ public class DamageZone : MonoBehaviour
 	{
 		if (nextCheckDamageTime > MyTime.time) return;
 		nextCheckDamageTime = MyTime.time + cooldown;
-		int count = EnemyTargeting.GetEnemiesInRadiusSafe(this, transform.position, radius, out Collider[] targets);
+		Vector3 origin = transform.position;
+		int count = EnemyTargeting.Query(qh, origin, radius);
 		for (int i = 0; i < count; i++)
 		{
-			if (!EnemyManager.Instance.GetEnemy(targets[i], out Enemy enemy)) continue;
-			Vector3 direction = (enemy.transform.position - transform.position).normalized;
+			Enemy enemy = qh.en[i]; if (enemy.IsDeadOrDyingNextFrame()) continue;
+			Vector3 direction = (enemy.GetCenterPosition() - origin).normalized;
 			enemy.DamageFromPlayerWeapon(WeaponUtility.GetDamageContainer(weaponBase, null, enemy, direction));
-			EffectManager.Instance.EnemyHitEffect(targets[i].ClosestPoint(transform.position), direction,
-				enemy, weaponBase.weaponData.eWeapon, null, i == 0);
+			EffectManager.Instance.HitFx(enemy, origin, direction, weaponBase.weaponData.eWeapon, i == 0);
 		}
 	}
 

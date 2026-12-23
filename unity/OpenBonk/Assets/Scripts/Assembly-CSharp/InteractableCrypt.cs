@@ -49,9 +49,6 @@ public class InteractableCrypt : BaseInteractable
 		EnemyManager.Instance.summonerController.StopFinalSwarm();
 	}
 
-	private void Update()
-	{
-	}
 
 	public override string GetInteractString()
 	{

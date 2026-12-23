@@ -29,9 +29,6 @@ public abstract class SelectionButton : MonoBehaviour, ISelectHandler, IEventSys
 
 	protected abstract void Cleanup();
 
-	private void Update()
-	{
-	}
 
 	public void Enable()
 	{

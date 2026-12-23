@@ -51,9 +51,6 @@ namespace RetroArsenal
 		{
 		}
 
-		private void Update()
-		{
-		}
 
 		private void UpdateBeam()
 		{

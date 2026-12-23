@@ -123,7 +123,7 @@ namespace Assets.Scripts.Saves___Serialization.Progression.Challenges
 
 		public static bool HasChallengeModifier(string internalName)
 		{
-			return modifierNames.Contains(internalName);
+			return modifierNames.Count != 0 && modifierNames.Contains(internalName);
 		}
 
 		public static List<string> GetChallengeModifiers()

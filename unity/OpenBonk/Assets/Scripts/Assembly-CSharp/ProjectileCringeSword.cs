@@ -1,3 +1,4 @@
+using Assets.Scripts.Actors.Enemies;
 using System.Collections.Generic;
 using Assets.Scripts.Actors.Player;
 using Assets.Scripts.Inventory__Items__Pickups.Weapons;
@@ -21,7 +22,7 @@ public class ProjectileCringeSword : ProjectileBase
 	private float upOffset;
 	private Vector3 posOffset;
 	private float actualProjectileSpeed;
-	private new HashSet<Collider> hitEnemies = new HashSet<Collider>();
+	protected static readonly RaycastHit[] sweepBuffer = new RaycastHit[EnemyManager.maxNumEnemiesPooled + 1];
 	private Vector3 movingProjectilePosition;
 
 	protected override bool TryInit(int projectileIndex)
@@ -30,10 +31,10 @@ public class ProjectileCringeSword : ProjectileBase
 		Transform playerTransform = MyPlayer.Instance.playerRenderer.transform;
 		forwardOffset = weaponBase.weaponData.spawnOffset.z * WeaponUtility.GetAttackSizeMultiplier(weaponBase);
 		posOffset = playerTransform.forward * forwardOffset + Vector3.up * weaponBase.weaponData.spawnOffset.y;
-		transform.SetPositionAndRotation(MyPlayer.Instance.transform.position + posOffset, playerTransform.rotation);
+		tf.SetPositionAndRotation(MyPlayer.Instance.tf.position + posOffset, playerTransform.rotation);
 		Quaternion reverseRotation = Quaternion.AngleAxis(180f, playerTransform.up) * playerTransform.rotation;
 		Vector3 reverseDirection = reverseRotation * Vector3.forward;
-		movingProjectile.transform.SetPositionAndRotation(transform.position + reverseDirection * forwardOffset + Vector3.up * weaponBase.weaponData.spawnOffset.y, reverseRotation);
+		movingProjectile.transform.SetPositionAndRotation(tf.position + reverseDirection * forwardOffset + Vector3.up * weaponBase.weaponData.spawnOffset.y, reverseRotation);
 		movingProjectilePosition = movingProjectile.transform.position;
 		hitboxPos = movingProjectilePosition;
 		movingProjectileDir = reverseDirection.normalized;
@@ -47,29 +48,32 @@ public class ProjectileCringeSword : ProjectileBase
 
 	public void CheckZone(WeaponBase weaponBase, float radius, GameObject hitEffect = null)
 	{
-		Vector3 offset = transform.right * colliderOffset.x + transform.up * colliderOffset.y + transform.forward * colliderOffset.z;
-		Vector3 center = transform.position + offset * WeaponUtility.GetAttackSizeMultiplier(weaponBase);
-		int count = EnemyTargeting.GetEnemiesInRadiusSafe(this, center, radius, out Collider[] colliders);
-		for (int i = 0; i < count; i++) CheckColliderCustom(colliders[i], 1f);
+		Vector3 offset = tf.right * colliderOffset.x + tf.up * colliderOffset.y + tf.forward * colliderOffset.z;
+		Vector3 center = tf.position + offset * WeaponUtility.GetAttackSizeMultiplier(weaponBase);
+		int count = EnemyTargeting.Query(qh, center, radius);
+		for (int i = 0; i < count; i++) HitOnce(qh.en[i], 1f);
 	}
 
 	protected override void MyFixedUpdate()
 	{
 		if (MyTime.time > startTime + movingProjectileDuration || GameManager.Instance == null) return;
-		int count = EnemyTargeting.GetEnemiesInRadiusSafe(this, hitboxPos, projectileRadius, out Collider[] colliders);
-		for (int i = 0; i < count; i++) CheckColliderCustom(colliders[i], .5f);
+		int count = EnemyTargeting.Query(qh, hitboxPos, projectileRadius);
+		for (int i = 0; i < count; i++) HitOnce(qh.en[i], .5f);
 		float step = actualProjectileSpeed * MyTime.fixedDeltaTime;
-		count = Physics.SphereCastNonAlloc(hitboxPos, projectileRadius, movingProjectileDir.normalized, raycastBuffer, step, GameManager.Instance.whatIsEnemy, QueryTriggerInteraction.Ignore);
-		for (int i = 0; i < count; i++) CheckColliderCustom(raycastBuffer[i].collider, .5f);
+		count = Physics.SphereCastNonAlloc(hitboxPos, projectileRadius, movingProjectileDir.normalized, sweepBuffer, step, GameManager.Instance.whatIsEnemy, QueryTriggerInteraction.Ignore);
+		for (int i = 0; i < count; i++) CheckColliderCustom(sweepBuffer[i].collider, .5f);
 		hitboxPos += movingProjectileDir * step;
 	}
 
 	private void CheckColliderCustom(Collider collider, float damageMultiplier)
 	{
-		if (collider == null || hitEnemies.Contains(collider) || EnemyManager.Instance == null || MyPlayer.Instance == null) return;
-		if (!EnemyManager.Instance.GetEnemy(collider, out var enemy) || enemy == null) return;
-		hitEnemies.Add(collider);
-		Vector3 direction = (enemy.GetCenterPosition() - MyPlayer.Instance.transform.position).normalized;
+		if (EnemyManager.Instance.GetEnemy(collider, out Enemy enemy)) HitOnce(enemy, damageMultiplier);
+	}
+
+	private void HitOnce(Enemy enemy, float damageMultiplier)
+	{
+		if (enemy.IsDeadOrDyingNextFrame() || !hitEnemies.Add(enemy)) return;
+		Vector3 direction = (enemy.GetCenterPosition() - MyPlayer.Instance.tf.position).normalized;
 		var dc = WeaponUtility.GetDamageContainer(weaponBase, this, enemy, direction);
 		var health = MyPlayer.Instance.inventory != null ? MyPlayer.Instance.inventory.playerHealth : null;
 		if (health == null) return;
@@ -78,16 +82,16 @@ public class ProjectileCringeSword : ProjectileBase
 		float healthMultiplier = hp == 1 ? 3f : Mathf.Lerp(.4f, 2.25f, 1f - Easing.OutQuad(ratio));
 		dc.damage *= damageMultiplier * healthMultiplier;
 		enemy.DamageFromPlayerWeapon(dc);
-		if (weaponAttack != null) weaponAttack.ProjectileHit(collider.ClosestPointOnBounds(transform.position), movingProjectileDir, true, true);
+		if (weaponAttack.WantsHit()) weaponAttack.ProjectileHit(enemy.collider.ClosestPointOnBounds(tf.position), movingProjectileDir, true, true);
 	}
 
 	protected override void MyUpdate()
 	{
-		if (MyPlayer.Instance != null) transform.position = MyPlayer.Instance.transform.position + posOffset;
+		if (MyPlayer.Instance != null) tf.position = MyPlayer.Instance.tf.position + posOffset;
 		movingProjectilePosition += movingProjectileDir * actualProjectileSpeed * MyTime.deltaTime;
 		if (movingProjectile != null) movingProjectile.transform.SetPositionAndRotation(movingProjectilePosition, movingProjectileRotation);
 	}
-	protected override Vector3 GetMovementDirection() { return transform.forward; }
+	protected override Vector3 GetMovementDirection() { return tf.forward; }
 	private float GetRadius() { return projectileRadius; }
 	protected override void StepMovement() { }
 	protected override void CheckSpawnCollision() { }

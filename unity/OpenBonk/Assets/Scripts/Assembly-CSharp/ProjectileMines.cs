@@ -1,3 +1,4 @@
+using Assets.Scripts.Actors.Enemies;
 using Assets.Scripts.Inventory__Items__Pickups.Weapons.Projectiles;
 using Assets.Scripts.Inventory__Items__Pickups.Weapons;
 using Assets.Scripts.Actors.Player;
@@ -26,46 +27,46 @@ public class ProjectileMines : ProjectileBase
 	{
 		if (rb == null || MyPlayer.Instance == null) return false;
 		spawnedAtTime = MyTime.time;
-		transform.localScale = Vector3.zero;
+		tf.localScale = Vector3.zero;
 		scaleMultiplier = Mathf.Clamp(1f + (WeaponUtility.GetAttackSizeMultiplier(weaponBase) - 1f) * 0.3f, 1f, 3f);
 		checkRadius = 2f * scaleMultiplier;
-		rb.MovePosition(MyPlayer.Instance.transform.position);
+		rb.MovePosition(MyPlayer.Instance.tf.position);
 		return true;
 	}
 
 	private void Update()
 	{
-		if (transform.localScale.x >= scaleMultiplier) return;
+		if (tf.localScale.x >= scaleMultiplier) return;
 		float progress = Mathf.Clamp01((MyTime.time - spawnedAtTime) / scaleInTime);
-		transform.localScale = Vector3.one * (scaleMultiplier * UnityEngine.UIElements.Experimental.Easing.OutQuad(progress));
+		tf.localScale = Vector3.one * (scaleMultiplier * UnityEngine.UIElements.Experimental.Easing.OutQuad(progress));
 	}
 
 	protected override void MyFixedUpdate()
 	{
 		if (MyTime.time < spawnedAtTime + scaleInTime || MyTime.time < nextCheckTime) return;
 		nextCheckTime = MyTime.time + checkInterval;
-		int count = EnemyTargeting.GetEnemiesInRadiusSafe(this, transform.position, checkRadius, out Collider[] colliders);
+		int count = EnemyTargeting.Query(qh, tf.position, checkRadius);
 		for (int i = 0; i < count; i++)
 		{
-			if (EnemyManager.Instance.GetEnemy(colliders[i], out var enemy) && !enemy.IsDead()) { Explode(); return; }
+			if (!qh.en[i].IsDeadOrDyingNextFrame()) { Explode(); return; }
 		}
 	}
 
 	private void Explode()
 	{
-		int count = EnemyTargeting.GetEnemiesInRadiusSafe(this, transform.position, projectileRadius, out Collider[] colliders);
+		int count = EnemyTargeting.Query(qh, tf.position, projectileRadius);
 		for (int i = 0; i < count; i++)
 		{
-			Collider collider = colliders[i];
-			if (!EnemyManager.Instance.GetEnemy(collider, out var enemy)) continue;
-			Vector3 direction = (enemy.GetCenterPosition() - MyPlayer.Instance.transform.position).normalized;
+			Enemy enemy = qh.en[i];
+			if (enemy.IsDeadOrDyingNextFrame()) continue;
+			Vector3 direction = (enemy.GetCenterPosition() - MyPlayer.Instance.tf.position).normalized;
 			enemy.DamageFromPlayerWeapon(WeaponUtility.GetDamageContainer(weaponBase, this, enemy, direction));
-			weaponAttack.ProjectileHit(collider.ClosestPoint(transform.position), GetMovementDirection(), true, true);
+			if (weaponAttack.WantsHit()) weaponAttack.ProjectileHit(enemy.collider.ClosestPoint(tf.position), GetMovementDirection(), true, true);
 		}
 		if (PoolManager.Instance != null && PoolManager.Instance.explosionPool != null)
 		{
 			GameObject effect = PoolManager.Instance.explosionPool.Get();
-			if (effect != null) { effect.transform.position = transform.position; effect.transform.localScale = Vector3.one * projectileRadius; }
+			if (effect != null) { effect.transform.position = tf.position; effect.transform.localScale = Vector3.one * projectileRadius; }
 		}
 		ProjectileDone();
 	}

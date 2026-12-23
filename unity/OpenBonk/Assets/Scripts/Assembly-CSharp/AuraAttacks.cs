@@ -74,27 +74,28 @@ public class AuraAttacks : MonoBehaviour
 	internal static Vector3 GroundAxis(Vector3 origin, Vector3 fallback, LayerMask groundMask)
 	{
 		if (Physics.Raycast(origin + Vector3.up, Vector3.down, out RaycastHit hit, 51f, groundMask)
-			&& !hit.collider.gameObject.CompareTag("CameraIgnore")) return hit.normal;
+			&& !hit.collider.CompareTag("CameraIgnore")) return hit.normal;
 		return fallback;
 	}
 
 	private void LateUpdate()
 	{
+		if (auras.Count == 0) return;
 		var player = MyPlayer.Instance;
 		if (player == null || player.playerRenderer == null) return;
-		Vector3 rendererAxis = player.playerRenderer.transform.up;
+		Transform body = player.playerRenderer.transform;
+		Vector3 rendererAxis = body.up;
 		Vector3 groundAxis = rendererAxis;
-		if (auras.ContainsKey(EWeapon.Aura) && player.playerMovement != null && GameManager.Instance != null
-			&& !player.playerMovement.IsGrinding() && !player.playerMovement.IsWallClimbing()
-			&& player.playerMovement.IsTouchingGround())
-			groundAxis = GroundAxis(player.playerRenderer.transform.position, rendererAxis, GameManager.Instance.whatIsGround);
+		var movement = player.playerMovement;
+		if (auras.ContainsKey(EWeapon.Aura) && movement != null && GameManager.Instance != null
+			&& !movement.IsGrinding() && !movement.IsWallClimbing() && movement.IsTouchingGround())
+			groundAxis = GroundAxis(body.position, rendererAxis, GameManager.Instance.whatIsGround);
 		foreach (var entry in auras)
 		{
 			ConstantAttack aura = entry.Value;
 			if (aura.IsManualRotation()) continue;
 			Vector3 axis = entry.Key == EWeapon.Aura ? groundAxis : rendererAxis;
-			aura.transform.up = axis;
-			aura.transform.Rotate(axis, MyTime.time * 20f * aura.GetAuraRotationSpeed(), Space.World);
+			aura.transform.rotation = Quaternion.AngleAxis(MyTime.time * 20f * aura.GetAuraRotationSpeed(), axis) * Quaternion.FromToRotation(Vector3.up, axis);
 		}
 	}
 }

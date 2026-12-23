@@ -12,6 +12,8 @@ public class XpAndGoldText : MonoBehaviour
 
 	private int amount;
 
+	private bool textDirty;
+
 	private float startFadeTime;
 
 	private float fadeTime = 0.75f;
@@ -28,8 +30,16 @@ public class XpAndGoldText : MonoBehaviour
 		}
 		if (transform.localScale.x < 2f) transform.localScale *= 1.3f;
 		this.amount += amount;
-		if (text != null) text.text = prefix + this.amount;
+		textDirty = true;
 		startFadeTime = MyTime.time + timeToFade;
+	}
+
+	// A burst of pickups writes the text once.
+	private void LateUpdate()
+	{
+		if (!textDirty) return;
+		textDirty = false;
+		if (text != null) text.text = prefix + amount;
 	}
 
 	private void Update()

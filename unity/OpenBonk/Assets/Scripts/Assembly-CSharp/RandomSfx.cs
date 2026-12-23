@@ -18,6 +18,15 @@ public class RandomSfx : MonoBehaviour
 
 	private float defaultVolume = -1f;
 
+	// Own generator: sounds need no engine call and do not disturb the game's random numbers.
+	private static uint seed = 2463534242;
+
+	private static float Next(float min, float max)
+	{
+		seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5;
+		return min + (max - min) * ((seed >> 8) * (1f / 16777215f));
+	}
+
 	private void Awake()
 	{
 		Init();
@@ -35,9 +44,9 @@ public class RandomSfx : MonoBehaviour
 	{
 		Init();
 		if (sounds == null || sounds.Length == 0 || s == null) return;
-		s.volume = defaultVolume * volumeMultiplier * (1f + Random.Range(-randomVolume, randomVolume));
-		s.clip = sounds[Random.Range(0, sounds.Length)];
-		s.pitch = Random.Range(minPitch, maxPitch);
+		s.volume = defaultVolume * volumeMultiplier * (1f + Next(-randomVolume, randomVolume));
+		s.clip = sounds[seed % (uint)sounds.Length];
+		s.pitch = Next(minPitch, maxPitch);
 		if (s.enabled) s.PlayDelayed(delay);
 	}
 

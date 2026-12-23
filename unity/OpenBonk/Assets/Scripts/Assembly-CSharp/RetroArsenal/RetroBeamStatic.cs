@@ -47,9 +47,6 @@ namespace RetroArsenal
 		{
 		}
 
-		private void FixedUpdate()
-		{
-		}
 
 		public void SpawnBeam()
 		{

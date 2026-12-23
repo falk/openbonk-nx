@@ -214,6 +214,7 @@ public static class NativeAndroidBuild
 		string projectRoot = Directory.GetParent(Application.dataPath).FullName;
 		string generatedJava = Path.Combine(projectRoot, "Assets/AndroidSplitLauncher/SplitExpectedData.java");
 		string oldJava = File.ReadAllText(generatedJava);
+		int oldInstancing = -1;
 		try
 		{
 			PlayerSettings.productName = "OpenBonk";
@@ -223,6 +224,11 @@ public static class NativeAndroidBuild
 				PlayerSettings.SetIl2CppCompilerConfiguration(UnityEditor.Build.NamedBuildTarget.Android, Il2CppCompilerConfiguration.Master);
 				PlayerSettings.stripEngineCode = true;
 				Physics.autoSyncTransforms = false;
+				oldInstancing = SwitchBuild.SetInstancingStripping(SwitchBuild.KeepAllInstancingVariants);
+				// The console's CPU. Plain log lines need no stack walk either.
+				PlayerSettings.SetAdditionalIl2CppArgs("--compiler-flags=-mcpu=cortex-a57");
+				PlayerSettings.SetStackTraceLogType(LogType.Log, StackTraceLogType.None);
+				PlayerSettings.SetStackTraceLogType(LogType.Warning, StackTraceLogType.None);
 			}
 			SplitLauncherProbeEnabled = true;
 			File.WriteAllText(generatedJava, "package com.megabonk.launcher;\nfinal class SplitExpectedData { static final String SHA256 = \"EMBEDDED\", LEGACY_SHA256 = \"\", SECOND_LEGACY_SHA256 = \"\", THIRD_LEGACY_SHA256 = \"\", FOURTH_LEGACY_SHA256 = \"\", FIFTH_LEGACY_SHA256 = \"\", SIXTH_LEGACY_SHA256 = \"\"; }\n");
@@ -231,6 +237,7 @@ public static class NativeAndroidBuild
 		}
 		finally
 		{
+			if (oldInstancing >= 0) SwitchBuild.SetInstancingStripping(oldInstancing);
 			File.WriteAllText(generatedJava, oldJava);
 			AssetDatabase.ImportAsset("Assets/AndroidSplitLauncher/SplitExpectedData.java", ImportAssetOptions.ForceUpdate);
 			SplitLauncherProbeEnabled = false;

@@ -3,8 +3,9 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 
 // Bake Switch-appropriate runtime defaults directly into the Unity player:
-// disable automatic transform-to-physics sync, disable legacy mouse event
-// raycasts on gameplay cameras, and apply Lite video defaults on fresh saves.
+// disable automatic transform-to-physics sync and legacy mouse event raycasts
+// on gameplay cameras, and turn on GPU instancing for repeated materials.
+// SwitchBuild.SetInstancingStripping keeps the shader variants this needs.
 internal static class SwitchRuntimeDefaults
 {
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
@@ -14,8 +15,8 @@ internal static class SwitchRuntimeDefaults
         QualitySettings.maxQueuedFrames = 1;
         SceneManager.sceneLoaded -= OnSceneLoaded;
         SceneManager.sceneLoaded += OnSceneLoaded;
-        MapGenerationController.A_GenerationComplete -= EnableMkToonInstancing;
-        MapGenerationController.A_GenerationComplete += EnableMkToonInstancing;
+        MapGenerationController.A_GenerationComplete -= EnableInstancing;
+        MapGenerationController.A_GenerationComplete += EnableInstancing;
     }
 
     private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
@@ -23,24 +24,37 @@ internal static class SwitchRuntimeDefaults
         Camera cam = Camera.main;
         if (cam != null)
             cam.eventMask = 0;
-        EnableMkToonInstancing();
+        EnableInstancing();
     }
 
-    private static void EnableMkToonInstancing()
+    private static readonly string[] InstancedShaders =
     {
-        Material[] mats = Resources.FindObjectsOfTypeAll<Material>();
-        for (int i = 0; i < mats.Length; i++)
-        {
-            Material mat = mats[i];
-            if (mat == null || mat.enableInstancing) continue;
-            Shader sh = mat.shader;
-            if (sh != null && (sh.name.StartsWith("MK/Toon/") ||
-                sh.name.StartsWith("Custom/MinimapIcon") ||
-                sh.name.StartsWith("Custom/WorldIcon") ||
-                sh.name.StartsWith("Custom/DissolveInstanced_Cutout") ||
-                sh.name.StartsWith("Custom/HitFlash_BuiltIn")))
+        "MK/Toon/", "Toon/Lit Tri Planar", "Custom/MinimapIcon", "Custom/WorldIcon",
+        "Custom/DissolveInstanced_Cutout", "Custom/HitFlash_BuiltIn"
+    };
+
+    private static void EnableInstancing()
+    {
+        foreach (Material mat in Resources.FindObjectsOfTypeAll<Material>()) EnableInstancing(mat);
+    }
+
+    internal static void EnableInstancing(GameObject prefab)
+    {
+        if (prefab == null) return;
+        foreach (MeshRenderer renderer in prefab.GetComponentsInChildren<MeshRenderer>(true))
+            foreach (Material mat in renderer.sharedMaterials) EnableInstancing(mat);
+    }
+
+    private static void EnableInstancing(Material mat)
+    {
+        if (mat == null || mat.enableInstancing || mat.shader == null) return;
+        string name = mat.shader.name;
+        foreach (string prefix in InstancedShaders)
+            if (name.StartsWith(prefix, System.StringComparison.Ordinal))
+            {
                 mat.enableInstancing = true;
-        }
+                return;
+            }
     }
 }
 #endif

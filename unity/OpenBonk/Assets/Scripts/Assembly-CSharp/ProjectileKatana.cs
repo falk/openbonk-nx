@@ -1,3 +1,4 @@
+using Assets.Scripts.Actors.Enemies;
 using Assets.Scripts.Inventory__Items__Pickups.Weapons;
 using Assets.Scripts.Inventory__Items__Pickups.Weapons.Projectiles;
 using Assets.Scripts.Actors.Player;
@@ -11,28 +12,28 @@ public class ProjectileKatana : ProjectileBase
 	protected override bool TryInit(int projectileIndex)
 	{
 		float range = 8f * WeaponUtility.GetAttackSizeMultiplier(weaponBase);
-		var target = EnemyTargeting.GetEnemy(transform.position, range, projectileIndex, weaponBase.weaponData.useVision, null);
+		var target = EnemyTargeting.GetEnemy(tf.position, range, projectileIndex, weaponBase.weaponData.useVision, null);
 		if (target == null || target.collider == null || MyPlayer.Instance == null) return false;
-		Vector3 point = MyPlayer.Instance.transform.position + Random.insideUnitSphere * (target.meshRadius * 0.5f);
-		transform.position = target.collider.ClosestPoint(point);
+		Vector3 point = MyPlayer.Instance.tf.position + Random.insideUnitSphere * (target.meshRadius * 0.5f);
+		tf.position = target.collider.ClosestPoint(point);
 		CheckZone(weaponBase, projectileRadius, weaponAttack.prefabHit);
 		return true;
 	}
 
 	public void CheckZone(WeaponBase weaponBase, float radius, GameObject hitEffect = null)
 	{
-		int count = EnemyTargeting.GetEnemiesInRadiusSafe(this, transform.position, projectileRadius, out Collider[] colliders);
+		int count = EnemyTargeting.Query(qh, tf.position, projectileRadius);
 		for (int i = 0; i < count; i++)
 		{
-			if (!EnemyManager.Instance.GetEnemy(colliders[i], out var enemy) || enemy.IsDead()) continue;
-			Vector3 direction = (enemy.GetCenterPosition() - MyPlayer.Instance.transform.position).normalized;
+			Enemy enemy = qh.en[i]; if (enemy.IsDeadOrDyingNextFrame()) continue;
+			Vector3 direction = (enemy.GetCenterPosition() - MyPlayer.Instance.tf.position).normalized;
 			enemy.DamageFromPlayerWeapon(WeaponUtility.GetDamageContainer(weaponBase, this, enemy, direction));
 		}
 	}
 
 	protected override Vector3 GetMovementDirection()
 	{
-		return transform.forward;
+		return tf.forward;
 	}
 
 	protected override void MyFixedUpdate()

@@ -1,3 +1,4 @@
+using Assets.Scripts.Actors.Enemies;
 using System;
 using System.Collections.Generic;
 using Assets.Scripts.Actors;
@@ -15,6 +16,8 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Items.ItemImplementations
 {
 	public class ItemHolyBook : ItemBase
 	{
+		private static readonly EnemyHits qh = new EnemyHits();
+
 		public static Action<float> A_OnUse;
 
 		private float maxHpPerAmount = 100f;
@@ -75,14 +78,14 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Items.ItemImplementations
 			float damage = MyPlayer.Instance.GetBaseDamage() * .5f * healsThisTick;
 			float actualRadius = radius * PlayerStats.GetStat(EStat.SizeMultiplier);
 			healsThisTick = 0f;
-			int count = EnemyTargeting.GetEnemiesInRadiusSafe(this, MyPlayer.Instance.transform.position, actualRadius, out Collider[] targets);
+			int count = EnemyTargeting.Query(qh, MyPlayer.Instance.tf.position, actualRadius);
 			for (int i = 0; i < count; i++)
 			{
-				if (!EnemyManager.Instance.GetEnemy(targets[i], out var enemy)) continue;
+				Enemy enemy = qh.en[i]; if (enemy.IsDeadOrDyingNextFrame()) continue;
 				dc = WeaponUtility.GetDamageContainer(dc, damage, .5f, damageSource, Vector3.zero, enemy);
 				enemy.DamageFromPlayerOther(dc);
 				if (i < 10 && enemy.collider != null && EffectManager.Instance != null && PoolManager.Instance != null)
-					EffectManager.Instance.EnemyHitEffect(enemy.collider.ClosestPoint(MyPlayer.Instance.transform.position), Vector3.zero, true, damageSource, null, true);
+					EffectManager.Instance.EnemyHitEffect(enemy.collider.ClosestPoint(MyPlayer.Instance.tf.position), Vector3.zero, true, damageSource, null, true);
 			}
 			A_OnUse?.Invoke(actualRadius);
 		}

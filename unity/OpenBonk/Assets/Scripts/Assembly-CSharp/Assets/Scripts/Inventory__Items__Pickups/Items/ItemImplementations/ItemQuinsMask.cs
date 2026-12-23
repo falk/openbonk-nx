@@ -1,3 +1,4 @@
+using Assets.Scripts.Actors.Enemies;
 using System.Collections.Generic;
 using Assets.Scripts.Actors;
 using Assets.Scripts.Inventory.Stats;
@@ -12,6 +13,8 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Items.ItemImplementations
 {
 	public class ItemQuinsMask : ItemBase
 	{
+		private static readonly EnemyHits qh = new EnemyHits();
+
 		private float thornsPerAmount = 20f;
 
 		private float baseRadius = 5f;
@@ -73,10 +76,10 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Items.ItemImplementations
 		{
 			if (numProcsThisTick >= maxProcsPerTick || dc == null || dc.enemy == null || damageSources == null || !damageSources.Contains(dc.damageSource) || !ItemUtility.TryProc(procChance, dc.procCoefficient)) return;
 			numProcsThisTick++;
-			int count = EnemyTargeting.GetEnemiesInRadiusSafe(this, dc.enemy.GetCenterPosition(), radius, out Collider[] targets);
+			int count = EnemyTargeting.Query(qh, dc.enemy.GetCenterPosition(), radius);
 			for (int i = 0; i < count; i++)
 			{
-				if (EnemyManager.Instance == null || targets[i] == null || !EnemyManager.Instance.GetEnemy(targets[i], out var enemy) || enemy == null || enemy.IsDead()) continue;
+				Enemy enemy = qh.en[i]; if (enemy.IsDeadOrDyingNextFrame()) continue;
 				procDc.Reuse(0f, damageSource); procDc.damage = damageSpreadMultiplier * dc.damage; procDc.enemy = enemy;
 				enemy.DamageFromPlayerOther(procDc);
 			}

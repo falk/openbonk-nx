@@ -20,9 +20,6 @@ public class Borgar : MonoBehaviour
 		timeoutAtTime = MyTime.time + timeoutTime;
 	}
 
-	private void FixedUpdate()
-	{
-	}
 
 	private void OnCollisionEnter(Collision collision)
 	{

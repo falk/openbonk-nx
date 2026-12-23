@@ -13,6 +13,8 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Items.ItemImplementations
 {
 	public class ItemGlovesBlood : ItemBase
 	{
+		private static readonly EnemyHits qh = new EnemyHits();
+
 		public float readyAtTime;
 
 		private float cooldown = 9f;
@@ -38,11 +40,11 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Items.ItemImplementations
 		{
 			if (readyAtTime > MyTime.time) return;
 			readyAtTime = MyTime.time + .02f;
-			int count = EnemyTargeting.GetEnemiesInRadiusSafe(this, dc.enemy.transform.position, baseRadius, out Collider[] targets);
+			int count = EnemyTargeting.Query(qh, dc.enemy.GetCenterPosition(), baseRadius);
 			if (count <= 0) return;
 			for (int i = 0; i < count; i++)
 			{
-				if (!EnemyManager.Instance.GetEnemy(targets[i], out Enemy enemy)) continue;
+				Enemy enemy = qh.en[i]; if (enemy.IsDeadOrDyingNextFrame()) continue;
 				reuseDc = WeaponUtility.GetDamageContainer(reuseDc, GetDamage(), 0f, damageSource, Vector3.zero, enemy);
 				enemy.DamageFromPlayerOther(reuseDc);
 				enemy.AddDebuff(EDebuff.Bloodmark, reuseDc, 5f, amount);
@@ -52,7 +54,7 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Items.ItemImplementations
 			readyAtTime = MyTime.time + cooldown;
 			if (fx == null) fx = Object.Instantiate(EffectManager.Instance.gloveBlood).GetComponent<EffectPlayer>();
 			fx.gameObject.SetActive(true);
-			fx.transform.position = dc.enemy.transform.position;
+			fx.transform.position = dc.enemy.GetCenterPosition();
 			fx.Play();
 		}
 

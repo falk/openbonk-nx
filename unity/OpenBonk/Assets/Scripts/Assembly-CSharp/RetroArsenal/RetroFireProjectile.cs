@@ -103,9 +103,6 @@ namespace RetroArsenal
 		{
 		}
 
-		private void Update()
-		{
-		}
 
 		[IteratorStateMachine(typeof(_003CShoot_003Ed__17))]
 		private IEnumerator Shoot()

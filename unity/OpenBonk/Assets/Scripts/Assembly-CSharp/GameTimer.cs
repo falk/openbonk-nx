@@ -28,6 +28,8 @@ public class GameTimer : MonoBehaviour
 
 	private void Start()
 	{
+		HudCanvas.Split(t_timerRun);
+		HudCanvas.Split(t_timerStage);
 		if (t_timerStage != null) fontSizeDefault = t_timerStage.fontSize;
 		lastRunMinutes = lastRunSeconds = lastStageMinutes = lastStageSeconds = -1;
 		UpdateTimers();
@@ -80,8 +82,11 @@ public class GameTimer : MonoBehaviour
 	private void UpdateTimer(float time, TextMeshProUGUI textMesh, bool useClock, ref int lastMinutes, ref int lastSeconds, bool useSpeedrunModifier)
 	{
 		if (textMesh == null) return;
-		float forcedTime = GetForcedTime();
-		if (useSpeedrunModifier && forcedTime >= 0f && forcedTime < time) time = forcedTime;
+		if (useSpeedrunModifier)
+		{
+			float forcedTime = GetForcedTime();
+			if (forcedTime >= 0f && forcedTime < time) time = forcedTime;
+		}
 		int seconds = Mathf.FloorToInt(Mathf.Max(0f, time));
 		int minutes = seconds / 60;
 		seconds %= 60;

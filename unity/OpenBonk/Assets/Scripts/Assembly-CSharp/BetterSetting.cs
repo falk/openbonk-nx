@@ -67,9 +67,6 @@ public abstract class BetterSetting : MonoBehaviour
 		if (settingName == "show_advanced_settings") CheckVisibility();
 	}
 
-	private void Update()
-	{
-	}
 
 	public virtual void SetSetting(Action<string, object, CFSettings> saveAction, string settingName, object currentValue, Settings settings, CFSettings cfSettings)
 	{

@@ -12,9 +12,6 @@ public class TestDeleteMe : MonoBehaviour
 	{
 	}
 
-	private void Update()
-	{
-	}
 
 	private void SetColorBleed()
 	{

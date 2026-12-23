@@ -19,9 +19,6 @@ public class TestDeleteLater : MonoBehaviour
 	{
 	}
 
-	private void LateUpdate()
-	{
-	}
 
 	public void HoverboardFlying()
 	{

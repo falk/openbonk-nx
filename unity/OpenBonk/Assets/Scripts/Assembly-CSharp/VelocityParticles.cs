@@ -14,7 +14,4 @@ public class VelocityParticles : MonoBehaviour
 	{
 	}
 
-	private void Update()
-	{
-	}
 }

@@ -67,12 +67,17 @@ public class AudioManager : MonoBehaviour
 
 	private bool queueEnter;
 
+	// One source each: a second Play in a frame only restarts the same sound.
+	private bool queueXp, queueGold, queueSilver;
+
+	private float xpVolume, goldVolume;
+
 	private void Awake()
 	{
 		if (Instance != null) { Destroy(gameObject); return; }
 		Instance = this;
-		baseXpVolume = xp.volume;
-		baseGoldVolume = gold.volume;
+		baseXpVolume = xpVolume = xp.volume;
+		baseGoldVolume = goldVolume = gold.volume;
 	}
 
 	private void Start()
@@ -100,19 +105,19 @@ public class AudioManager : MonoBehaviour
 
 	public void PlayXp()
 	{
-		xp.Play();
+		queueXp = true;
 		xpPerInterval++;
 	}
 
 	public void PlayGold()
 	{
-		gold.Play();
+		queueGold = true;
 		goldPerInterval++;
 	}
 
 	public void PlaySilver()
 	{
-		silver.Play();
+		queueSilver = true;
 	}
 
 	public void PlayNewMenuButton()
@@ -122,8 +127,11 @@ public class AudioManager : MonoBehaviour
 
 	private void Update()
 	{
-		xp.volume = Mathf.Lerp(xp.volume, baseXpVolume * xpVolumeMultiplier * xpAndGoldVolume, Time.deltaTime * .4f);
-		gold.volume = Mathf.Lerp(gold.volume, baseGoldVolume * goldVolumeMultiplier * xpAndGoldVolume, Time.deltaTime * .4f);
+		float t = Time.deltaTime * .4f;
+		float volume = Mathf.Lerp(xpVolume, baseXpVolume * xpVolumeMultiplier * xpAndGoldVolume, t);
+		if (volume != xpVolume) xp.volume = xpVolume = Mathf.Clamp01(volume);
+		volume = Mathf.Lerp(goldVolume, baseGoldVolume * goldVolumeMultiplier * xpAndGoldVolume, t);
+		if (volume != goldVolume) gold.volume = goldVolume = Mathf.Clamp01(volume);
 		if (MyTime.time < nextIntervalCheck) return;
 		nextIntervalCheck = MyTime.time + interval;
 		xpVolumeMultiplier = xpPerInterval <= minPerInterval ? 1f : 1f - .15f * Mathf.Clamp01((float)(xpPerInterval - minPerInterval) / (maxPerInterval - minPerInterval));
@@ -136,6 +144,10 @@ public class AudioManager : MonoBehaviour
 		if (queueEnter) uiClick.Play();
 		else if (queueSelect) uiSelect.Play();
 		queueSelect = queueEnter = false;
+		if (queueXp) xp.Play();
+		if (queueGold) gold.Play();
+		if (queueSilver) silver.Play();
+		queueXp = queueGold = queueSilver = false;
 	}
 
 	public void PlayButtonSelect()

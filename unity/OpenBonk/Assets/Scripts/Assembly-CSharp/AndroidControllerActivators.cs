@@ -11,6 +11,7 @@ public static class AndroidControllerActivators
     private static int controllerRevision;
     private static readonly bool[] triggerHeld = new bool[2];
     internal static void Suspend() { engine.Step(0, 0, false); loaded = false; }
+    internal static int ConsumedMask => engine.Consumed;
     public static bool Consumes(int button) => button >= 0 && button < 8 && (engine.Consumed & (1 << button)) != 0;
     public static bool Held(string action) => engine.Held(action);
     public static bool Down(string action) => engine.Down(action);

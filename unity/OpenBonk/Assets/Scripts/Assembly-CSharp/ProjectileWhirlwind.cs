@@ -11,7 +11,7 @@ public class ProjectileWhirlwind : ProjectileBase
 {
 	public Rigidbody rb;
 
-	private Dictionary<Collider, float> enemyHitCooldowns = new Dictionary<Collider, float>();
+	private Dictionary<Enemy, float> enemyHitCooldowns = new Dictionary<Enemy, float>(RefEq<Enemy>.I);
 
 	private float hitCooldown = 0.5f;
 
@@ -28,14 +28,14 @@ public class ProjectileWhirlwind : ProjectileBase
 		if (MyPlayer.Instance == null || rb == null || weaponBase?.weaponData == null) return false;
 		hitEnemies.Clear();
 		enemyHitCooldowns.Clear();
-		transform.position = MyPlayer.Instance.GetFeetPosition();
-		Enemy enemy = EnemyTargeting.GetEnemy(transform.position, WeaponUtility.GetWeaponRange(weaponBase), projectileIndex, weaponBase.weaponData.useVision, null);
+		tf.position = MyPlayer.Instance.GetFeetPosition();
+		Enemy enemy = EnemyTargeting.GetEnemy(tf.position, WeaponUtility.GetWeaponRange(weaponBase), projectileIndex, weaponBase.weaponData.useVision, null);
 		if (enemy == null) return false;
-		startDirection = (enemy.GetCenterPosition() - transform.position).normalized;
+		startDirection = (enemy.GetCenterPosition() - tf.position).normalized;
 		if (startDirection.y > 0f) startDirection.y = 0f;
 		maxSpeed = projectileSpeed;
 		speed = projectileSpeed;
-		rb.MovePosition(transform.position);
+		rb.MovePosition(tf.position);
 		return true;
 	}
 
@@ -51,16 +51,16 @@ public class ProjectileWhirlwind : ProjectileBase
 
 	private Vector3 GetRaycastPosition()
 	{
-		return transform.position + Vector3.up * projectileRadius;
+		return tf.position + Vector3.up * projectileRadius;
 	}
 
 	protected override void StepMovement()
 	{
-		int count = EnemyTargeting.GetEnemiesInRadiusSafe(this, GetRaycastPosition(), projectileRadius, out Collider[] enemies);
+		int count = EnemyTargeting.Query(qh, GetRaycastPosition(), projectileRadius);
 		bool hit = false;
 		for (int i = 0; i < count; i++)
 		{
-			if (CheckCollision(enemies[i], Vector3.zero)) { hit = true; break; }
+			if (HitEnemy(qh.en[i])) { hit = true; break; }
 		}
 		Vector3 movement = GetMovementDirection().normalized;
 		if (!hit && Physics.SphereCastNonAlloc(GetRaycastPosition(), projectileRadius, movement, raycastBuffer, projectileSpeed * MyTime.fixedDeltaTime, GameManager.Instance.whatIsProjectileRaycast, QueryTriggerInteraction.Ignore) > 0)
@@ -72,24 +72,26 @@ public class ProjectileWhirlwind : ProjectileBase
 	{
 		if (nextCheckDamageTime > MyTime.time) return;
 		nextCheckDamageTime = MyTime.time + hitCooldown;
-		int count = EnemyTargeting.GetEnemiesInRadiusSafe(this, rb.position, projectileRadius, out Collider[] enemies);
-		for (int i = 0; i < count; i++) HitEnemy(enemies[i]);
+		int count = EnemyTargeting.Query(qh, rb.position, projectileRadius);
+		for (int i = 0; i < count; i++) HitEnemy(qh.en[i]);
 	}
 
 	protected override bool CheckCollision(Collider collider, Vector3 normal)
 	{
-		return collider != null && collider.gameObject.layer == LayerMask.NameToLayer("Enemy") && HitEnemy(collider);
+		if ((object)collider == null || collider.gameObject.layer != Layers.Enemy) return false;
+		EnemyManager.Instance.GetEnemy(collider, out Enemy enemy);
+		return HitEnemy(enemy);
 	}
 
-	private bool HitEnemy(Collider collider)
+	protected override bool HitEnemy(Enemy enemy)
 	{
-		if (enemyHitCooldowns.TryGetValue(collider, out float lastHit) && MyTime.time - lastHit < hitCooldown) return false;
-		if (!EnemyManager.Instance.GetEnemy(collider, out Enemy enemy) || enemy.IsDead()) return false;
-		Vector3 hitDirection = enemy.transform.position - MyPlayer.Instance.transform.position;
+		if ((object)enemy == null || enemy.IsDeadOrDyingNextFrame()) return false;
+		if (enemyHitCooldowns.TryGetValue(enemy, out float lastHit) && MyTime.time - lastHit < hitCooldown) return false;
+		Vector3 hitDirection = enemy.GetCenterPosition() - MyPlayer.Instance.tf.position;
 		hitDirection.y = 0f;
 		enemy.DamageFromPlayerWeapon(WeaponUtility.GetDamageContainer(weaponBase, this, enemy, hitDirection));
-		weaponAttack.ProjectileHit(collider.ClosestPoint(transform.position), GetMovementDirection(), true, true);
-		enemyHitCooldowns[collider] = MyTime.time;
+		if (weaponAttack.WantsHit()) weaponAttack.ProjectileHit(enemy.collider.ClosestPoint(tf.position), GetMovementDirection(), true, true);
+		enemyHitCooldowns[enemy] = MyTime.time;
 		return true;
 	}
 

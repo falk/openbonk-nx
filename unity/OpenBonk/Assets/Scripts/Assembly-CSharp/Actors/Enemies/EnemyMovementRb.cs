@@ -48,6 +48,13 @@ namespace Actors.Enemies
 
 		private bool canRotate = true;
 
+		// Mirrors rb.isKinematic; only the methods below change it.
+		[System.NonSerialized] public bool kinematic;
+
+		private Quaternion bodyRotation;
+
+		private int bodyRotationAge;
+
 		private string ignoreTag = "Ignore";
 
 		private bool isClimbing;
@@ -134,6 +141,8 @@ namespace Actors.Enemies
 		public void Init()
 		{
 			nextGetSpeedTime = 0f;
+			kinematic = rb.isKinematic;
+			bodyRotationAge = 0;
 			grounded = true;
 			state = State.Normal;
 			totalSuckTime = 0f;
@@ -223,10 +232,19 @@ namespace Actors.Enemies
 			}
 			if ((state == State.Normal || state == State.Charmed) && canRotate)
 			{
-				Quaternion rotation = rb.rotation;
+				// Rotation is frozen for physics, so the body keeps what MoveRotation gave it.
+				if (--bodyRotationAge <= 0)
+				{
+					bodyRotation = rb.rotation;
+					bodyRotationAge = 16;
+				}
+				Quaternion rotation = bodyRotation;
 				// cos(8 deg / 2) = 0.997564f: avoids two Quaternion.eulerAngles icalls per enemy per tick.
 				if (Mathf.Abs(Quaternion.Dot(rotation, desiredRotation)) < 0.997564f)
-					rb.MoveRotation(Quaternion.Lerp(rotation, desiredRotation, Time.deltaTime * rotationSpeed));
+				{
+					rb.MoveRotation(Quaternion.Lerp(rotation, desiredRotation, MyTime.engineFixedDelta * rotationSpeed));
+					bodyRotationAge = 0;
+				}
 			}
 		}
 
@@ -280,7 +298,8 @@ namespace Actors.Enemies
 		public void DashStart(Vector3 dir, float dashTime, float dashSpeed)
 		{
 			if (rb == null) return;
-			rb.isKinematic = false;
+			rb.isKinematic = kinematic = false;
+			bodyRotationAge = 0;
 			this.dashSpeed = dashSpeed;
 			dashDirection = new Vector3(dir.x, 0f, dir.z).normalized;
 			dashing = true;
@@ -292,6 +311,7 @@ namespace Actors.Enemies
 		public void SetDashDirection(Vector3 dir)
 		{
 			if (rb != null && dir != Vector3.zero) rb.MoveRotation(Quaternion.LookRotation(dir));
+			bodyRotationAge = 0;
 		}
 
 		private void Dashing()
@@ -325,12 +345,15 @@ namespace Actors.Enemies
 
 		public void StopMovement()
 		{
-			rb.isKinematic = true;
+			if (kinematic) return;
+			rb.isKinematic = kinematic = true;
+			bodyRotationAge = 0;
 		}
 
 		public void StartMovement()
 		{
-			rb.isKinematic = false;
+			rb.isKinematic = kinematic = false;
+			bodyRotationAge = 0;
 		}
 
 		private void SetVelocity(Vector3 vel, bool stunned)
@@ -388,6 +411,7 @@ namespace Actors.Enemies
 			direction.y = 0f;
 			desiredRotation = Quaternion.LookRotation(direction);
 			rb.MoveRotation(desiredRotation);
+			bodyRotationAge = 0;
 		}
 
 		private float GetSpeed()
@@ -411,16 +435,21 @@ namespace Actors.Enemies
 
 		public void KnockUp(float knockbackForce)
 		{
-			if (rb.isKinematic || enemy.enemyData.nukeProtection) return;
+			if (kinematic || enemy.enemyData.nukeProtection) return;
 			if (knockbackForce + 1f - EnemyStats.GetKnockbackResistance(enemy) * 0.5f <= 0f) return;
 			float velocity = Mathf.Min(20f, knockbackForce * knockbackConstant * 0.5f);
 			if (enemy.enemyData.isFlying) flyingKnockupVel = velocity;
-			else if (!rb.isKinematic) rb.velocity = new Vector3(rb.velocity.x, velocity, rb.velocity.z);
+			else
+			{
+				Vector3 v = rb.velocity;
+				v.y = velocity;
+				rb.velocity = v;
+			}
 		}
 
 		public void Knockback(DamageContainer dc)
 		{
-			if (!rb.isKinematic && dc.knockback > 0f) Knockback(dc.direction, dc.knockback);
+			if (!kinematic && dc.knockback > 0f) Knockback(dc.direction, dc.knockback);
 		}
 
 		public void Knockback(Vector3 dir, float knockback)

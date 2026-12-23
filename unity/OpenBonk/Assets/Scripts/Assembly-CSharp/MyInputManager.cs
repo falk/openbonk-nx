@@ -89,9 +89,6 @@ public class MyInputManager : MonoBehaviour
 	{
 	}
 
-	private void Update()
-	{
-	}
 
 	public static bool IsUsingController()
 	{

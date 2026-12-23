@@ -26,6 +26,7 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Interactables
 		public static Action<BaseInteractable, bool> A_Interacted;
 
 		private float animationTime;
+		private static Collider[] near = new Collider[64];
 
 		private float animateOverTime = 0.3f;
 
@@ -55,8 +56,12 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Interactables
 			BaseInteractable nearest = null;
 			float distance = float.PositiveInfinity;
 			Vector3 position = transform.position;
-			foreach (Collider hit in Physics.OverlapSphere(position, interactableRange, whatIsInteractable))
+			int count;
+			while ((count = Physics.OverlapSphereNonAlloc(position, interactableRange, near, whatIsInteractable)) == near.Length)
+				near = new Collider[near.Length * 2];
+			for (int i = 0; i < count; i++)
 			{
+				Collider hit = near[i];
 				if (!hit.CompareTag(tagInteractable)) continue;
 				float candidateDistance = (hit.ClosestPoint(position) - position).sqrMagnitude;
 				if (candidateDistance >= distance) continue;
@@ -88,7 +93,9 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Interactables
 		private void Update()
 		{
 			if (uiParent == null) return;
-			if (animationTime < animateOverTime)
+			bool animating = animationTime < animateOverTime;
+			if (!animating && currentInteractable is null) return;
+			if (animating)
 			{
 				animationTime = Mathf.Clamp(animationTime + MyTime.deltaTime, 0f, animateOverTime);
 				if (animationTime >= animateOverTime && currentInteractable == null)
@@ -96,6 +103,7 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Interactables
 			}
 			if (currentInteractable != null)
 				uiParent.position = currentInteractable.transform.position + currentInteractable.GetOffset() + Vector3.up * 3f;
+			if (!animating) return;
 			float progress = animateOverTime > 0f ? animationTime / animateOverTime : 1f;
 			uiParent.localScale = Vector3.Lerp(fromScale, toScale, Easing.InOutCirc(progress));
 		}

@@ -6,9 +6,6 @@ public class LookAtPlayer : MonoBehaviour
 
 	public Transform target;
 
-	private void Update()
-	{
-	}
 
 	private void Zoom()
 	{

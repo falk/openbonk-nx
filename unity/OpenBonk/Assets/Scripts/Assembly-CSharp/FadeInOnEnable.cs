@@ -12,7 +12,4 @@ public class FadeInOnEnable : MonoBehaviour
 	{
 	}
 
-	private void Update()
-	{
-	}
 }

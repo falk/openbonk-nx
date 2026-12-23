@@ -32,9 +32,6 @@ namespace RetroArsenal
 		{
 		}
 
-		private void FixedUpdate()
-		{
-		}
 
 		private void DestroyMissile()
 		{

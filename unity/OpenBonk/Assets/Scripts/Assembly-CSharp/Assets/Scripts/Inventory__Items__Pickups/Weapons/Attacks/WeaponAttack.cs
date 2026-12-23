@@ -121,8 +121,19 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Weapons.Attacks
 
 		public float damageMultiplier = 1f;
 
+		private Transform tf;
+
+		private GameObject prefabScaleOf;
+
+		private Vector3 prefabScale;
+
+		private Transform muzzleTf;
+
+		private GameObject muzzleObject;
+
 		public void SetAttack(WeaponBase weaponBase, MyPlayer player, float damageMultiplier = 1f)
 		{
+			if ((object)tf == null) tf = transform;
 			attackDone = false;
 			this.damageMultiplier = damageMultiplier;
 			this.weaponBase = weaponBase;
@@ -181,27 +192,35 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Weapons.Attacks
 
 		protected virtual void SpawnProjectile(int projectileIndex)
 		{
-			float range = WeaponUtility.GetWeaponRange(weaponBase);
-			if (weaponBase.weaponData.onlySpawnWhenCloseEnemies)
+			WeaponData data = weaponBase.weaponData;
+			if (data.onlySpawnWhenCloseEnemies)
 			{
-				reuseContainer.Set(transform.position, MyTime.time, range);
+				Vector3 from = tf.position;
+				float range = WeaponUtility.GetWeaponRange(weaponBase);
+				reuseContainer.Set(from, MyTime.time, range);
 				if (reuseContainer.IsEqual(lastCheckSphere))
 				{
 					if (lastWasSkip) return;
 				}
 				else
 				{
-					lastCheckSphere.Set(reuseContainer.position, reuseContainer.time, reuseContainer.range);
-					lastWasSkip = EnemyTargeting.GetEnemiesInRadiusSafe(this, transform.position, range, out _) == 0;
+					lastCheckSphere.Set(from, MyTime.time, range);
+					lastWasSkip = !EnemyTargeting.Any(from, range);
 					if (lastWasSkip) return;
 				}
 			}
 			ProjectileBase projectile = PoolManager.Instance.GetProjectile(this);
-			if (projectile == null) return;
-			projectile.gameObject.SetActive(true);
-			projectile.transform.localScale = prefabProjectile.transform.localScale * GetSize();
-			projectile.transform.rotation = GetProjectileRotation();
-			projectile.transform.position = GetProjectilePosition();
+			if ((object)projectile == null) return;
+			if ((object)prefabScaleOf != (object)prefabProjectile)
+			{
+				prefabScaleOf = prefabProjectile;
+				prefabScale = prefabProjectile.transform.localScale;
+			}
+			Transform t = projectile.transform;
+			t.localScale = prefabScale * GetSize();
+			Vector3 at = player.tf.position;
+			at.y += data.spawnOffset.y;
+			t.SetPositionAndRotation(at, player.playerMovement.playerCam.rotation);
 			projectile.Set(weaponBase, this, projectileIndex);
 			A_SpawnedProjectile?.Invoke();
 		}
@@ -213,33 +232,45 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Weapons.Attacks
 
 		public void ProjectileDone(ProjectileBase projectile)
 		{
-			projectile.gameObject.SetActive(false);
-			PoolManager.Instance.ReturnProjectile(this, projectile.gameObject);
+			PoolManager.Instance.ReturnProjectile(this, projectile.go);
+		}
+
+		// False when a hit effect would be dropped anyway, so the caller can skip working out where it goes.
+		public bool WantsHit()
+		{
+			return (object)prefabHit != null && EffectManager.Instance.HitBudget();
+		}
+
+		public void HitFx(Assets.Scripts.Actors.Enemies.Enemy enemy, Vector3 from, Vector3 moveDir, bool useSfx)
+		{
+			if (WantsHit()) ProjectileHit(enemy.collider.ClosestPoint(from), moveDir, true, useSfx);
 		}
 
 		public void ProjectileHit(Vector3 hitPos, Vector3 moveDir, bool hitEnemy, bool useSfx)
 		{
-			if (prefabHit == null) return;
+			if ((object)prefabHit == null) return;
 			EffectManager.Instance.EnemyHitEffect(hitPos, moveDir, hitEnemy, weaponBase.weaponData.eWeapon, prefabHit, useSfx);
 		}
 
 		public void SuccessfullySpawnedProjectile(ProjectileBase projectile)
 		{
-			if (prefabMuzzle != null)
+			if ((object)prefabMuzzle != null)
 			{
 				EWeapon weapon = weaponBase.weaponData.eWeapon;
-				if (!FxUtility.muzzleCooldowns.ContainsKey(weapon)) FxUtility.muzzleCooldowns.Add(weapon, 0f);
-				if (MyTime.time >= FxUtility.muzzleCooldowns[weapon])
+				if (!FxUtility.muzzleCooldowns.TryGetValue(weapon, out float readyAt) || MyTime.time >= readyAt)
 				{
 					FxUtility.muzzleCooldowns[weapon] = MyTime.time + muzzleCooldown;
 					if (muzzle != null)
 					{
-						if (!muzzle.gameObject.activeSelf) muzzle.gameObject.SetActive(true);
-						muzzle.transform.SetPositionAndRotation(projectile.transform.position, projectile.transform.rotation);
+						if (!muzzleObject.activeSelf) muzzleObject.SetActive(true);
+						projectile.tf.GetPositionAndRotation(out Vector3 p, out Quaternion q);
+						muzzleTf.SetPositionAndRotation(p, q);
 					}
 					else
 					{
 						muzzle = Instantiate(prefabMuzzle, projectile.transform.position, projectile.transform.rotation).GetComponent<AttackMuzzle>();
+						muzzleTf = muzzle.transform;
+						muzzleObject = muzzle.gameObject;
 						muzzle.Set(WeaponUtility.GetAttackQuantity(weaponBase), WeaponUtility.GetBurstInterval(weaponBase));
 					}
 					muzzle.Play();
@@ -255,19 +286,10 @@ namespace Assets.Scripts.Inventory__Items__Pickups.Weapons.Attacks
 
 		private void AttackTimeout()
 		{
-			if (muzzle != null) muzzle.gameObject.SetActive(false);
-			gameObject.SetActive(false);
+			attackDone = false;
+			if (muzzle != null) muzzleObject.SetActive(false);
 			PoolManager.Instance.ReturnAttack(this);
 		}
 
-		private Vector3 GetProjectilePosition()
-		{
-			return player.transform.position + Vector3.up * weaponBase.weaponData.spawnOffset.y;
-		}
-
-		private Quaternion GetProjectileRotation()
-		{
-			return player.playerMovement.playerCam.rotation;
-		}
 	}
 }
