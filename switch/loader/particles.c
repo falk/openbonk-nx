@@ -1,8 +1,11 @@
-// Optional half-rate particle updates. Unity 2023.2.22f1's per-frame particle
-// update prepares a job for every live system on UnityMain. The internal
-// function takes a time scale, so a skipped frame's time goes into the next
-// update: effects keep their speed and lifetime but move in larger steps.
+// Half-rate particle updates. Unity 2023.2.22f1's per-frame particle update
+// prepares a job for every live system on UnityMain. The internal function takes
+// a time scale, so a skipped frame's time goes into the next update: effects keep
+// their speed and lifetime but move in larger steps. particles_core.h picks the
+// systems for each frame.
 #include "config.h"
+#include "engine_scan.h"
+#include "particles_core.h"
 #include "so_util.h"
 #include <stdbool.h>
 #include <stdint.h>
@@ -21,12 +24,13 @@
 #endif
 
 extern so_module *g_unity, *g_il2cpp;
-static const uint32_t UPDATE_SYSTEMS_OFFSETS[] = {0x10101fc, 0xc0d180};
-// Longest time one combined update may cover. Slower frames are never skipped.
-#define LONGEST_STEP 0.070f
-static void (*update)(float scale, float dt, void **systems, size_t count);
+EngineText ob_engine_text(void);
+static ParticleUpdate update;
+static ParticleMark mark;
 static float (*delta_time)(void);
-static float pending;
+static ParticleTurns turns;
+static bool in_turns; // false: the engine's fields are not where we expect them
+static float pending; // then every system skips the same frame
 static int interval = 1;
 static bool playing_now;
 #ifdef SD_LOG
@@ -35,56 +39,70 @@ static unsigned calls, skips;
 static unsigned long long systems_seen;
 #endif
 
+static void run(float scale, float dt, void **systems, size_t count) {
+#ifdef SD_LOG
+  calls++;
+  systems_seen += count;
+  u64 begin = armGetSystemTick();
+  update(scale, dt, systems, count);
+  spent += armGetSystemTick() - begin;
+#else
+  update(scale, dt, systems, count);
+#endif
+}
 static void update_systems(float scale, float dt, void **systems, size_t count) {
   // -1 asks for the engine's frame time. ParticleSystem.Simulate passes its own.
-  if (dt == -1.0f) {
-    float now = delta_time();
-    if (interval == 2 && playing_now && now > 0 && pending == 0 && 2 * now <= LONGEST_STEP) {
-      pending = now;
-#ifdef SD_LOG
-      skips++;
-#endif
-      return;
-    }
-    if (pending > 0 && now > 0)
-      scale *= (pending + now) / now;
-    // Time stopped before the next update: keep the debt until it resumes.
-    if (now > 0)
-      pending = 0;
-#ifdef SD_LOG
-    calls++;
-    systems_seen += count;
-    u64 begin = armGetSystemTick();
+  if (dt != -1.0f) {
     update(scale, dt, systems, count);
-    spent += armGetSystemTick() - begin;
     return;
-#endif
   }
-  update(scale, dt, systems, count);
+  float now = delta_time();
+  if (in_turns) {
+    update_in_turns(&turns, run, mark, scale, dt, now, interval != 2 || !playing_now, systems, count);
+    return;
+  }
+  if (interval == 2 && playing_now && now > 0 && pending == 0 && 2 * now <= LONGEST_STEP) {
+    pending = now;
+#ifdef SD_LOG
+    skips++;
+#endif
+    return;
+  }
+  if (pending > 0 && now > 0)
+    scale *= (pending + now) / now;
+  // Time stopped before the next update: keep the debt until it resumes.
+  if (now > 0)
+    pending = 0;
+  run(scale, dt, systems, count);
 }
 
 static bool install(void) {
-  // str d12, [sp, #-0x90]! / stp d11, d10, [sp, #0x10] / stp d9, d8, [sp, #0x20]
-  static const uint32_t expected[] = {0xfc170fec, 0x6d012beb, 0x6d0223e9};
+  size_t at = 0;
   if (!g_unity || !g_il2cpp || !g_unity->rw_alias)
     return false;
-  uintptr_t at = 0;
-  for (size_t i = 0; i < sizeof UPDATE_SYSTEMS_OFFSETS / sizeof *UPDATE_SYSTEMS_OFFSETS; i++) {
-    uintptr_t cand = g_unity->base + UPDATE_SYSTEMS_OFFSETS[i];
-    if (!memcmp((const void *)cand, expected, sizeof expected)) {
-      at = cand;
-      break;
-    }
-  }
-  if (!at)
+  EngineText t = ob_engine_text();
+  if (!find_particle_update(t, &at))
     return false;
   void *(*resolve)(const char *) = (void *)so_sym(g_il2cpp, "il2cpp_resolve_icall");
   delta_time = resolve ? resolve("UnityEngine.Time::get_deltaTime") : NULL;
   if (!delta_time)
     return false;
-  update = (void *)hook_arm64_replace(at, (uintptr_t)update_systems);
+  size_t marking;
+  in_turns = find_particle_fields(t, at, &marking);
+  if (in_turns)
+    mark = (void *)(t.code + marking);
+  update = (void *)hook_arm64_replace((uintptr_t)(t.code + at), (uintptr_t)update_systems);
   return update != NULL;
 }
+
+#ifdef OVERLAP_COMPARE
+// Since the last call: particle systems updated and the time it took, for the test log.
+void ob_particle_load(unsigned *systems, float *ms) {
+  *systems = systems_seen;
+  *ms = armTicksToNs(spent) / 1e6f;
+  systems_seen = spent = 0;
+}
+#endif
 
 // On UnityMain after each player loop.
 void ob_particles(int playing) {
@@ -94,11 +112,25 @@ void ob_particles(int playing) {
     return;
   if (!state) {
     state = install() ? 1 : -1;
-    REPORT("[particles] installed=%d\n", state > 0);
+    REPORT("[particles] installed=%d in_turns=%d\n", state > 0, in_turns);
     interval = config.particle_interval;
     if (state < 0)
       return;
   }
+#ifdef OVERLAP_COMPARE
+  // ob_particle_turns: -1 as shipped, else whether to update in turns (dispatch.c).
+  extern int ob_particle_turns;
+  static bool known;
+  known |= in_turns;
+  bool want = known && ob_particle_turns != 0;
+  if (want != in_turns) { // hand the time owed over
+    if (want)
+      turns.owed[0] = turns.owed[1] = pending;
+    else
+      pending = turns.owed[0] > turns.owed[1] ? turns.owed[0] : turns.owed[1];
+    in_turns = want;
+  }
+#endif
 #ifdef PARTICLE_COMPARE
   // Six-second blocks in the order off, on, on, off.
   extern _Atomic int ob_count;

@@ -65,3 +65,14 @@
      extern void ob_lean(int);
      if (config.lean_scripts == 1) ob_lean(bonk_playing());
      extern void ob_particles(int);
+--- a/source/unity.c
++++ b/source/unity.c
+@@ -84,6 +84,8 @@
+ 
+ void unity_load(void) {
+   g_unity = load_lib("libunity.so");
++  void ob_buffer_lock(void);
++  ob_buffer_lock();
+   g_il2cpp = load_lib("libil2cpp.so");
+ 
+   NATIVE(initJni, "initJni");

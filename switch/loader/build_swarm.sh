@@ -14,8 +14,15 @@ cd "$dest"
 patch --batch -p1 < "$here/swarm.patch"
 sed -i '/^  select_handheld();$/i\  if (!__nxlink_host.s_addr) { // no PC attached, as in an emulator: keep the reports in a file\n    char out[512];\n    snprintf(out, sizeof out, "%s/ob-stdout.txt", path_base());\n    if (freopen(out, "w", stdout)) {\n      setvbuf(stdout, NULL, _IOLBF, 0);\n      __nxlink_host.s_addr = 1;\n    }\n  }' source/main.c
 if [[ ${1:-timing} == visibility || ${1:-timing} == particles || ${1:-timing} == lean ]]; then
-    cp "$here/swarm_loadout.h" "$here/swarm_visibility.h" source/
+    cp "$here/swarm_loadout.h" "$here/swarm_visibility.h" "$here/swarm_replay.h" source/
+    # The script's clock counts frames once gameplay starts (swarm_replay.h).
+    sed -i 's/armGetSystemTick()/ob_script_tick()/; s/^#include <vkdk.h>$/&\nu64 ob_script_tick(void);\nvoid ob_script_pad(u64 *, int *, int *);/; s/^  pad_of(0, held, lx, ly, rx, ry);$/&\n  ob_script_pad(held, lx, ly);/' source/test_script.c
+    # Every [frames] line covers the same 120 frames of play in each run.
+    sed -i 's/^  extern _Atomic int ob_count, ob_final;$/  extern _Atomic unsigned ob_play_frames;\n  static unsigned window;\n  if (!count \&\& active) {\n    unsigned next = ob_play_frames \/ 120;\n    if (next == window) {\n      gpu = vkdkGpuBusyTotalNs();\n      vkdkTakeStats(\&stats);\n      return;\n    }\n    window = next;\n  }\n&/; s/"high=%d final=%d",$/"high=%d final=%d window=%u",/; s/^           lo, hi, active_frames);$/           lo, hi, active_frames, window);/' source/main.c
     sed -i '/^  config.gfx_mt = 1;/a\  config.native_crowd = 1;' source/main.c
+    if [[ ${OVERLAP:-} == 1 ]]; then
+        sed -i '1i#define OVERLAP_COMPARE' source/dispatch.c source/particles.c
+    fi
     if [[ $1 == particles ]]; then
         sed -i '/^  config.gfx_mt = 1;/a\  config.particle_interval = 2;' source/main.c
         sed -i '1i#define PARTICLE_COMPARE' source/particles.c
@@ -30,7 +37,7 @@ if [[ ${1:-timing} == visibility || ${1:-timing} == particles || ${1:-timing} ==
         sed -i 's/^  vkdkTakeStats(&stats);$/&\n  extern unsigned long long ob_command_bytes;\n  ob_command_bytes = stats.command_bytes;/' source/main.c
         sed -i '1i#define WAKE_COMPARE' source/wake.c source/main.c source/libc_shim.c
     fi
-    { echo '#define EQUIPPED_SWARM'; echo '#define SCREEN_COUNTS'; cat "$here/swarm.c"; } >source/swarm.c
+    { echo '#define EQUIPPED_SWARM'; echo '#define SCREEN_COUNTS'; [[ ${EFFECTS:-} != 1 ]] || echo '#define EFFECT_COUNTS'; cat "$here/swarm.c"; } >source/swarm.c
 elif [[ ${1:-timing} == equipped ]]; then
     cp "$here/swarm_loadout.h" source/
     { echo '#define EQUIPPED_SWARM'; cat "$here/swarm.c"; } >source/swarm.c

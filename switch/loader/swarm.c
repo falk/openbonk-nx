@@ -41,6 +41,7 @@ static void disable_xp(void *game_image) {
 #include "swarm_loadout.h"
 #ifdef SCREEN_COUNTS
 #include "swarm_visibility.h"
+#include "swarm_replay.h"
 #endif
 #endif
 static bool init(void) {
@@ -127,6 +128,9 @@ void stress_update(int playing) {
   static u64 last;
   static float first, original, step;
   static int mode;
+#ifdef SCREEN_COUNTS
+  replay_update(playing);
+#endif
   if (!playing && mode == 1) {
     limit(original);
     mode = 2;
@@ -148,6 +152,14 @@ void stress_update(int playing) {
   sget(player, &p);
   if (!em || !p)
     return;
+#ifdef SCREEN_COUNTS
+  if (replay_frames)
+    replay_path(p);
+#ifdef EFFECT_COUNTS
+  if (ob_play_frames % 600 == 60)
+    replay_effects();
+#endif
+#endif
   get(em, summoner, &sc);
   get(p, inventory, &inv);
   if (!sc || !inv)
@@ -205,7 +217,11 @@ void stress_update(int playing) {
     sset(swarm, &elapsed);
     state = 3;
   }
+#ifdef SCREEN_COUNTS
+  u64 now = ob_script_tick();
+#else
   u64 now = armGetSystemTick();
+#endif
 #ifdef SCREEN_COUNTS
   static int level;
   static u64 grant;

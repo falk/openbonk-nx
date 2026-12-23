@@ -1,6 +1,8 @@
 // Cheaper script dispatch for Unity 2023.2.22f1. Every Update and FixedUpdate
 // passes through these helpers before any game code runs. Results are unchanged.
 #include "config.h"
+#include "engine_scan.h"
+#include "paths.h"
 #include "so_util.h"
 #include <stdbool.h>
 #include <stddef.h>
@@ -20,28 +22,17 @@
 #endif
 
 extern so_module *g_unity;
-typedef struct {
-  uint32_t particle_message;
-  uint32_t send_message;
-  uint32_t particle_ldr;
-  uint32_t cancelled;
-  uint32_t list_next;
-  uint32_t release_weak;
-} DispatchLayout;
-static const DispatchLayout LAYOUTS[] = {
-  // Stock Release 0.1.45 libunity.so
-  {0x1016180, 0x66fde4, 0xf942f421, 0x89ab84, 0x68bd3c, 0x16993b0},
-  // Switch-tuned Master StripEngineCode libunity.so
-  {0xc11550, 0x402134, 0xf9427c21, 0x5dfb0c, 0x41d6d0, 0x1170c20},
-};
-enum { CANCELLED = 0x89ab84, LIST_NEXT = 0x68bd3c };
-
+EngineText ob_engine_text(void);
 #include "dispatch_core.h"
 
 #ifdef DISPATCH_COMPARE
 // Hook at both ends of the comparison: time the whole behaviour loops, scripts
 // included, with Unity's helpers and with these.
+// Offsets are those of the stock Release 0.1.45 libunity.so.
 enum { UPDATE_LOOP = 0x68bbe8, FIXED_LOOP = 0x68be90 };
+static bool matches(uint32_t at, const uint32_t code[4]) {
+  return !memcmp((const void *)(g_unity->base + at), code, 16);
+}
 static bool native;
 static bool (*unity_cancelled)(const char *);
 static u64 spent[2];
@@ -61,51 +52,117 @@ static void update_loop(void *m) { timed(0, m); }
 static void fixed_loop(void *m) { timed(1, m); }
 #endif
 
-static bool matches(uint32_t at, const uint32_t code[4]) {
-  return !memcmp((const void *)(g_unity->base + at), code, 16);
+// Unity's code in memory. Hooks go in only while this is unmodified around them.
+EngineText ob_engine_text(void) {
+  for (int i = 0; g_unity && i < g_unity->phnum; i++) {
+    const Elf64_Phdr *p = &g_unity->phdr[i];
+    if (p->p_type == PT_LOAD && p->p_flags & PF_X)
+      return (EngineText){(const uint32_t *)(g_unity->base + p->p_vaddr), p->p_filesz / 4};
+  }
+  return (EngineText){0};
 }
 // After scheduling each particle system, Unity sends its GameObject the message
 // OnParticleUpdateJobScheduled, asking every script on it. This game has no such
 // method. The result is unused, so the call can go.
-static bool drop_particle_message(const DispatchLayout *l) {
-  // ldr x1, [x1, #imm] / add x2, sp, #0x28 / mov x0, x24 / bl SendMessage
-  const uint32_t expected[] = {l->particle_ldr, 0x9100a3e2, 0xaa1803e0};
-  uint8_t *call = (uint8_t *)(g_unity->base + l->particle_message);
-  uint32_t now, nop = 0xd503201f;
-  uint32_t bl = 0x94000000 | (((int32_t)(l->send_message - l->particle_message) >> 2) & 0x3ffffff);
-  memcpy(&now, call, sizeof now);
-  return !memcmp(call - 12, expected, sizeof expected) && now == bl && !so_write_code(call, &nop, sizeof nop);
+static bool drop_particle_message(EngineText t) {
+  uint32_t nop = 0xd503201f;
+  size_t update, call;
+  return find_particle_update(t, &update) && find_particle_message(t, update, &call) &&
+         !so_write_code((void *)(t.code + call), &nop, sizeof nop);
 }
+// Unity stops the main thread at the start of each frame until the render thread
+// has finished the last one, only to read the display's timing. Markers count up
+// by one, so wait for the marker before: the render thread may then finish that
+// frame while this one starts, and never falls more than one frame behind.
+// Only safe with the buffer lock below.
+static size_t frame_wait;
+static bool overlap_frames(EngineText t, bool on) {
+  uint32_t code = on ? 0x51000401 : 0x2a0003e1; // sub w1, w0, #1 : mov w1, w0
+  return frame_wait && !so_write_code((void *)(t.code + frame_wait), &code, sizeof code);
+}
+
+// The submit thread returns old buffer memory to queues the render thread takes
+// from, without a lock. Unity's wait gave it time to finish; overlapped frames do
+// not, and the render thread then took a null. Recursive: prune calls give, and
+// take and destroy may release what they hold. Nothing inside waits for a thread.
+static RMutex buffer_lock;
+static bool buffers_locked;
+static void *(*unity_take)(void *);
+static void (*unity_give[2])(void *), (*unity_destroy)(void *);
+static uint64_t (*unity_prune)(void *, uint64_t);
+#ifdef OVERLAP_COMPARE
+// How often one thread is in the queues while another wants them.
+static _Atomic unsigned locks, collisions;
+int ob_particle_turns = -1;
+static void lock_buffers(void) {
+  locks++;
+  if (!rmutexTryLock(&buffer_lock)) {
+    collisions++;
+    rmutexLock(&buffer_lock);
+  }
+}
+#else
+#define lock_buffers() rmutexLock(&buffer_lock)
+#endif
+#define LOCKED(call) (lock_buffers(), call, rmutexUnlock(&buffer_lock))
+static void *take_buffer(void *b) {
+  void *r;
+  LOCKED(r = unity_take(b));
+  return r;
+}
+static void give_buffer(void *b) { LOCKED(unity_give[0](b)); }
+static void give_buffer_base(void *b) { LOCKED(unity_give[1](b)); }
+static void destroy_buffer(void *b) { LOCKED(unity_destroy(b)); }
+static uint64_t prune_list(void *list, uint64_t frame) {
+  uint64_t r;
+  LOCKED(r = unity_prune(list, frame));
+  return r;
+}
+// Called when libunity.so is loaded and none of its threads run yet.
+void ob_buffer_lock(void) {
+  BufferCode b;
+  if (config.fast_dispatch != 1 || !g_unity || !g_unity->rw_alias)
+    return;
+  EngineText t = ob_engine_text();
+#define HOOK(at, fn) (void *)hook_arm64_replace((uintptr_t)(t.code + (at)), (uintptr_t)(fn))
+  if (!find_buffer_queue(t, &b))
+    return;
+  unity_take = HOOK(b.take, take_buffer);
+  unity_give[0] = HOOK(b.give, give_buffer);
+  unity_give[1] = HOOK(b.give_base, give_buffer_base);
+  unity_destroy = HOOK(b.destroy, destroy_buffer);
+  unity_prune = HOOK(b.prune, prune_list);
+#undef HOOK
+  buffers_locked = unity_take && unity_give[0] && unity_give[1] && unity_destroy && unity_prune;
+}
+
 static bool install(void) {
-  static const uint32_t check[] = {0xd100c3ff, 0xf9000bfe, 0xa9024ff4, 0x91034000};
-  static const uint32_t next[] = {0xaa0003e8, 0xf9400400, 0xeb08001f, 0x540003a0};
+  DispatchCode d;
   if (!g_unity || !g_unity->rw_alias)
     return false;
-  const DispatchLayout *l = NULL;
-  for (size_t i = 0; i < sizeof LAYOUTS / sizeof *LAYOUTS; i++) {
-    if (matches(LAYOUTS[i].cancelled, check) && matches(LAYOUTS[i].list_next, next)) {
-      l = &LAYOUTS[i];
-      break;
-    }
-  }
-  if (!l)
+  EngineText t = ob_engine_text();
+  if (!find_dispatch(t, &d))
     return false;
-  release_weak = (void *)(g_unity->base + l->release_weak);
+  // Before the hooks: the particle update may be replaced by ob_particles.
+  bool dropped = drop_particle_message(t);
+  REPORT("[dispatch] particle message dropped=%d\n", dropped);
+  (void)dropped;
+  bool overlapped = buffers_locked && find_frame_wait(t, &frame_wait) && overlap_frames(t, true);
+  REPORT("[dispatch] buffers locked=%d frames overlap=%d\n", buffers_locked, overlapped);
+  (void)overlapped;
+  release_weak = (void *)(t.code + d.release_weak);
 #ifdef DISPATCH_COMPARE
   static const uint32_t loop[] = {0xd10143ff, 0xf9001bfe, 0xa9044ff4, 0xaa0003f3};
   if (!matches(UPDATE_LOOP, loop) || !matches(FIXED_LOOP, loop))
     return false;
   loops[0] = (void *)hook_arm64_replace(g_unity->base + UPDATE_LOOP, (uintptr_t)update_loop);
   loops[1] = (void *)hook_arm64_replace(g_unity->base + FIXED_LOOP, (uintptr_t)fixed_loop);
-  unity_cancelled = (void *)hook_arm64_replace(g_unity->base + l->cancelled, (uintptr_t)cancelled_switch);
+  unity_cancelled = (void *)hook_arm64_replace((uintptr_t)(t.code + d.cancelled), (uintptr_t)cancelled_switch);
   prefetching = native;
 #else
-  hook_arm64(g_unity->base + l->cancelled, (uintptr_t)cancelled);
+  hook_arm64((uintptr_t)(t.code + d.cancelled), (uintptr_t)cancelled);
 #endif
-  hook_arm64(g_unity->base + l->list_next, (uintptr_t)list_next);
-  bool dropped = drop_particle_message(l);
-  REPORT("[dispatch] particle message dropped=%d\n", dropped);
-  (void)dropped;
+  hook_arm64((uintptr_t)(t.code + d.list_next), (uintptr_t)list_next);
   return true;
 }
 
@@ -116,6 +173,45 @@ void ob_script_dispatch(int playing) {
     state = install() ? 1 : -1;
     REPORT("[dispatch] installed=%d\n", state > 0);
   }
+#ifdef OVERLAP_COMPARE
+  // Blocks of 120 frames in ABBA order; a second run starts with B ('1').
+  // 'n': on throughout. 'p' and 'P': on throughout, and compare the particle
+  // update in turns in the same way.
+  extern _Atomic unsigned ob_play_frames;
+  extern int ob_particle_turns;
+  static int phase = -1, now_on = -1, particles = -1;
+  if (!playing || state != 1)
+    return;
+  if (phase < 0) {
+    char path[512];
+    snprintf(path, sizeof path, "%s/ob-overlap.txt", path_base());
+    FILE *f = fopen(path, "r");
+    int c = f ? fgetc(f) : '0';
+    phase = c == 'n' || c == 'p' || c == 'P' ? 2 : c == '1';
+    particles = c == 'P' ? 1 : c == 'p' ? 0 : -1;
+    if (f)
+      fclose(f);
+  }
+  unsigned window = ob_play_frames / 120;
+  int on = phase == 2 || (window % 4 == 1 || window % 4 == 2) != phase;
+  if (particles >= 0)
+    ob_particle_turns = (window % 4 == 1 || window % 4 == 2) != particles;
+  static unsigned counted;
+  if (window != counted) {
+    extern void ob_particle_load(unsigned *systems, float *ms);
+    unsigned systems;
+    float ms;
+    ob_particle_load(&systems, &ms);
+    REPORT("[particles] window=%u systems=%.1f ms=%.3f\n", counted, systems / 120.0f, ms / 120);
+    REPORT("[locks] window=%u locks=%u collisions=%u\n", counted, locks, collisions);
+    counted = window;
+  }
+  if (on != now_on) {
+    bool ok = overlap_frames(ob_engine_text(), on);
+    REPORT("[overlap] window=%u on=%d ok=%d\n", window, on, ok);
+    now_on = on;
+  }
+#endif
 #ifdef DISPATCH_COMPARE
   // One-second blocks in ABBA order.
   static u64 start;

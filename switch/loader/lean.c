@@ -389,6 +389,13 @@ static bool install(void) {
         ok = false;
       }
     }
+    // Only the Android build has these two. The Switch build reads the loader's
+    // state itself, and its static block ends before them: filling the whole
+    // struct there clears eight bytes of whatever object comes next.
+    void *activity = field(input, "activity"), *unavailable = field(input, "unavailable");
+    if (!activity || offset(activity) != offsetof(DeviceInput, activity) || !unavailable ||
+        offset(unavailable) != offsetof(DeviceInput, unavailable))
+      ok = false;
     wants_capture = CODE(input, "WantsPointerCapture", 0);
     combine = CODE(input, "CombineMovement", 2);
     filter = CODE(input, "FilterLook", 1);

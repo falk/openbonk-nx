@@ -41,7 +41,7 @@ sed 's/^ninja -C/ninja -j4 -C/' tools/build_vkdk.sh >tools/build_local.sh
 "$DEVKITPRO/tools/bin/uam" -s vert -o grass.dksh "$root/switch/loader/grass.vert"
 xxd -i grass.dksh | sed 's/^unsigned/static const unsigned/' >vkdk/src/openbonk_grass.inc
 cp "$root/switch/loader/cpu_sample.c" source/
-cp "$root/switch/loader/visibility.c" "$root/switch/loader/"{particles.c,lean.c,dispatch.c,dispatch_core.h,wake.c,wake.h,menu_gc.c,anim.c} source/
+cp "$root/switch/loader/visibility.c" "$root/switch/loader/"{particles.c,particles_core.h,lean.c,dispatch.c,dispatch_core.h,engine_scan.h,wake.c,wake.h,menu_gc.c,anim.c} source/
 cp "$root/switch/loader/draw_bindings.hpp" vkdk/src/
 sh tools/build_local.sh
 make clean MODE="$mode"
