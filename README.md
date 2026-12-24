@@ -109,6 +109,12 @@ Single enemies end up in different places, so a fight never plays out exactly th
 
 While a Slime, a Wisp or the scorpion miniboss is alive, the whole crowd uses Unity physics, because their collision shapes are off-centre. You then get the original behaviour without the speedup.
 
+## Loader checks
+
+Run `bash switch/loader/test.sh` on Linux with devkitPro, GCC, Clang, LLD, Python 3, Git, Make, GNU patch and qemu-aarch64. The tests prepare the pinned loader in a temporary directory, check logging flags for all three build modes, and exercise the simulation, rendering and threading helpers. They need no game files or Unity licence. The first run fetches the loader source if the local cache is empty.
+
+Release keeps SD logging off. Debug and Profile enable it. See the [runtime patch research](docs/SWITCH_RUNTIME_PATCH.md) for why the two build paths remain separate.
+
 ## Credits
 
 - **Megabonk** — Original game by **Vedinad** (unofficial fan port; not affiliated or endorsed).
