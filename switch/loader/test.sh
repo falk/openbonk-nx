@@ -20,7 +20,7 @@ for mode in Release Debug Profile; do
 done
 python3 -B -m unittest discover
 bash test_crowd.sh
-for name in dispatch particles visibility wake; do
+for name in dispatch particles visibility wake stock_quads; do
     cc -O2 -I"$tmp/loader/source" "test_$name.c" -pthread -lm -o "$tmp/$name"
     timeout 90 "$tmp/$name"
 done

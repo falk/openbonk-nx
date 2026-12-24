@@ -59,6 +59,10 @@ case ${1:-timing} in
 esac
 sed -i 's/^  vkdkSetZcull(config.zcull == 1);$/&\n  vkdkTimePasses(1);/; s/^  if (__nxlink_host.s_addr) puts(report);$/&\n  if (__nxlink_host.s_addr) vkdkReportPasses(print_pass);/; s/^static void setup_vulkan(void) {$/&/' source/main.c
 sed -i '0,/^static int compare_ns(/s//static void print_pass(const char *text) { printf("[gpu] %s\\n", text); }\n&/' source/main.c
+if [[ ${STOCK_PROBE:-0} == 1 ]]; then
+    cp "$here"/stock_{target,orbs,quads}.h source/
+    sed -i '1i#define OB_STOCK_PROBE' source/crowd.c
+fi
 make clean MODE=Profile
 make -j4 MODE=Profile
 echo "$dest/openbonk-unity.nro"

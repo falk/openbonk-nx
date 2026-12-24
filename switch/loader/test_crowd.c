@@ -111,6 +111,14 @@ static int tests(void) {
     if (n >= 10) {
       int got[CROWD_MAX];
       int q = crowd_sphere_query(&scratch, n, 5.0f, 1.0f, 3.0f, 4.0f, got, CROWD_MAX);
+      // Targeting consumes the actual indices, not just the hit count.
+      bool found[CROWD_MAX];
+      for (int i = 0; i < n; ++i)
+        found[i] = false;
+      for (int i = 0; i < q; ++i) {
+        CHECK(got[i] >= 0 && got[i] < n && !found[got[i]]);
+        found[got[i]] = true;
+      }
       int expect = 0;
       for (int i = 0; i < n; i++) {
         float dx = bodies[i].p.x - 5.0f, dz = bodies[i].p.z - 3.0f;
@@ -118,10 +126,16 @@ static int tests(void) {
         if (dy < 0) dy = -dy;
         dy = dy > bodies[i].half ? dy - bodies[i].half : 0;
         float r = bodies[i].radius + 4.0f;
-        if (dx * dx + dy * dy + dz * dz <= r * r)
+        CHECK(found[i] == (dx * dx + dy * dy + dz * dz <= r * r));
+        if (found[i])
           expect++;
       }
       CHECK(q == expect);
+      int limited[3] = {-1, -1, -1};
+      int used = crowd_sphere_query(&scratch, n, 5, 1, 3, 4, limited, 2);
+      CHECK(used == (q < 2 ? q : 2) && limited[2] == -1);
+      for (int i = 0; i < used; i++)
+        CHECK(limited[i] == got[i]);
     }
   }
   return 0;

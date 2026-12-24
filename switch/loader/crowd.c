@@ -85,6 +85,10 @@ int ob_enemy_sphere_query(int tick, float cx, float cy, float cz, float radius, 
     out_idx[i] = body_to_buf[out_idx[i]];
   return n;
 }
+#ifdef OB_STOCK_PROBE
+#include "stock_target.h"
+#include "stock_orbs.h"
+#endif
 static bool simulate(void *manager) {
   void *list = ref(manager, api.list);
   if (!list)
@@ -219,6 +223,9 @@ static void fixed(void *manager, const void *info) {
 #ifdef SD_LOG
   total_ns += armTicksToNs(armGetSystemTick() - start);
   if (++ticks == 50) {
+#ifdef OB_STOCK_PROBE
+    stock_report();
+#endif
     REPORT("[pursuit] checked=%u debuffed=%u native=%u fallback=%u failed=%u\n", ai.checked, ai.checked_debuffs, ai.hits, ai.skipped,
            ai.failed);
     REPORT("[crowd] active=%d pairs=%llu ms=%.3f\n", active, pairs / 50, total_ns / 5e7);
@@ -319,10 +326,28 @@ static bool init(void) {
       (void)hooked;
     }
   }
+#ifdef OB_STOCK_PROBE
+  for (size_t i = 0; api.original && i < n; ++i) {
+    void *game = image(a[i]);
+    if (find(game, "Assets.Scripts.Managers", "EnemyManager") != m)
+      continue;
+    if (!find(game, "", "XpOrbBatch")) {
+      void *cls = find(game, "Assets.Scripts.Inventory__Items__Pickups.Weapons", "EnemyTargeting");
+      stock_target_init(m, cls, method);
+      bool batching = orb_init(game, a, n, image, find, method, resolve);
+      REPORT("[stock] batching=%d\n", batching);
+    }
+    break;
+  }
+#endif
   return api.original != NULL;
 }
 void ob_crowd(int playing) {
   static bool tried;
+#ifdef OB_STOCK_PROBE
+  if (!playing && running)
+    stock_leave();
+#endif
   running = playing;
   if (!playing)
     restore_contacts();
