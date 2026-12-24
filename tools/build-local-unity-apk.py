@@ -49,6 +49,13 @@ def stages(base, editor, lua, output, runner, application_id, prepare_only=False
     return result[:-1] if prepare_only else result
 
 
+def converter_crashed(log):
+    # Unity 2023.2's il2cpp sometimes segfaults (128 + SIGSEGV) on valid input.
+    return log.is_file() and re.search(
+        r'^##### CommandLine\n[^\n]*il2cpp[^\n]*--convert-to-cpp[^\n]*\n##### ExitCode\n139$',
+        log.read_text(errors='replace'), re.MULTILINE) is not None
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--base-project', required=True, type=Path, help='local AssetRipper 2.0.0 ExportedProject')
@@ -96,8 +103,17 @@ def main():
     output.mkdir(mode=0o700)
     for number, (label, script, args) in enumerate(commands, 1):
         print(f'[{number}/{len(commands)}] {label}', flush=True)
+        command = [sys.executable, str(TOOLS / script), *args]
         try:
-            subprocess.run([sys.executable, str(TOOLS / script), *args], check=True)
+            try:
+                subprocess.run(command, check=True)
+            except subprocess.CalledProcessError:
+                runtime = output / 'runtime'
+                if script != 'build-unity-runtime.py' or not converter_crashed(runtime / 'runtime-build.log'):
+                    raise
+                print("Unity's il2cpp converter crashed; this is random, so trying once more", flush=True)
+                runtime.rename(output / 'runtime.crashed')
+                subprocess.run(command, check=True)
         except subprocess.CalledProcessError as error:
             raise SystemExit(f'Stage failed: {label} (status {error.returncode}); local output and backups retained at {output}') from error
     if a.prepare_only:

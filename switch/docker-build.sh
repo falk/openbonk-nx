@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Build openbonk-unity.nro and pack a local Steam copy of Megabonk for Switch.
-# Usage (inside Docker): bash switch/docker-build.sh /path/to/Megabonk [base.apk]
+# switch/build.sh runs this in Docker. Usage: bash switch/docker-build.sh /path/to/Megabonk [base.apk]
 set -euo pipefail
 
 STEAM_DIR=${1:?Usage: bash switch/docker-build.sh /path/to/Megabonk [base.apk]}
 BASE_APK=${2:-build/convert/OpenBonk-base.apk}
 OUT_DIR="dist/openbonk-unity"
+# Accept the game's Steam folder or the Megabonk_Data folder inside it.
+if [ -d "$STEAM_DIR/Megabonk_Data" ]; then STEAM_DIR="$STEAM_DIR/Megabonk_Data"; fi
 
 mkdir -p build/convert "$OUT_DIR"
 

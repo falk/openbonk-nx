@@ -49,7 +49,9 @@ def main():
     with tempfile.TemporaryDirectory(prefix='.openbonk-etc2-jni-', dir=out.parent) as temp:
         temp = Path(temp)
         for archive_path in (QUALITY, ROOT / 'third_party/etcpak-0.9.15.tar.gz'):
-            with tarfile.open(archive_path, 'r:gz') as archive: archive.extractall(temp, filter='data')
+            # Python before 3.11.4 has no extraction filters; both archives are checksummed above.
+            safe = {'filter': 'data'} if hasattr(tarfile, 'data_filter') else {}
+            with tarfile.open(archive_path, 'r:gz') as archive: archive.extractall(temp, **safe)
         etc = temp / 'etc2comp-39422c1/EtcLib'; pak = temp / 'etcpak-0.9.15/src/etcpak'
         sources = sorted((etc / 'Etc').glob('*.cpp')) + sorted((etc / 'EtcCodec').glob('*.cpp'))
         if not sources: raise ValueError('ETC2 sources missing')

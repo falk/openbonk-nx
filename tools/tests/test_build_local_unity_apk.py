@@ -53,6 +53,36 @@ class LocalBuildTest(unittest.TestCase):
         self.assertTrue(self.out.is_dir())
         self.assertTrue(self.base.is_dir())
 
+    def run_with_runtime_failures(self, exit_code, failures):
+        attempts = []
+
+        def run(command, check):
+            if '--check' in command or not command[1].endswith('build-unity-runtime.py'):
+                return
+            attempts.append(command)
+            if len(attempts) <= failures:
+                (self.out / 'runtime').mkdir()
+                (self.out / 'runtime/runtime-build.log').write_text(
+                    f'##### CommandLine\n"/x/il2cpp" --convert-to-cpp --a\n##### ExitCode\n{exit_code}\n##### Output\n')
+                raise subprocess.CalledProcessError(1, command)
+
+        with patch.object(MODULE.subprocess, 'run', side_effect=run):
+            try:
+                self.run_main()
+            except SystemExit:
+                return len(attempts), False
+        return len(attempts), True
+
+    def test_converter_crash_is_retried_once(self):
+        self.assertEqual(self.run_with_runtime_failures(139, 1), (2, True))
+        self.assertTrue((self.out / 'runtime.crashed').is_dir())
+
+    def test_second_converter_crash_fails(self):
+        self.assertEqual(self.run_with_runtime_failures(139, 2), (2, False))
+
+    def test_other_runtime_failure_is_not_retried(self):
+        self.assertEqual(self.run_with_runtime_failures(1, 1), (1, False))
+
     @patch.object(MODULE.subprocess, 'run')
     def test_rejects_existing_output_and_invalid_application_id(self, run):
         self.out.mkdir()
