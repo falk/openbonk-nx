@@ -59,8 +59,8 @@ static inline void project(Contact *c, float (*motion)[4]) {
 #if defined(__aarch64__) && !defined(CROWD_SCALAR)
   // Clear the fourth lane to keep each inverse mass.
   n = vsetq_lane_f32(0, n, 3);
-  vst1q_f32(a, vsubq_f32(va, vmulq_n_f32(n, change * a[3])));
-  vst1q_f32(z, vsubq_f32(vz, vmulq_n_f32(n, -change * z[3])));
+  vst1q_f32(a, vsubq_f32(va, vmulq_n_f32(n, change * vgetq_lane_f32(va, 3))));
+  vst1q_f32(z, vsubq_f32(vz, vmulq_n_f32(n, -change * vgetq_lane_f32(vz, 3))));
 #else
   float ka = change * a[3], kz = -change * z[3];
   a[0] -= n.x * ka, a[1] -= n.y * ka, a[2] -= n.z * ka;
@@ -96,6 +96,15 @@ bool crowd_step(CrowdScratch *s, Body *b, int n, float dt) {
     uint16_t key_idx = s->order[i];
     float key_x = minx_tmp[key_idx];
     int j = i - 1;
+#if defined(__aarch64__) && !defined(CROWD_SCALAR)
+    // The prefix is sorted. If the first of eight indices must move,
+    // shift all eight at once. Strict comparison preserves equal-key order.
+    while (j >= 7 && minx_tmp[s->order[j - 7]] > key_x) {
+      uint16x8_t block = vld1q_u16(s->order + j - 7);
+      vst1q_u16(s->order + j - 6, block);
+      j -= 8;
+    }
+#endif
     while (j >= 0 && minx_tmp[s->order[j]] > key_x) {
       s->order[j + 1] = s->order[j];
       j--;
@@ -164,8 +173,9 @@ bool crowd_step(CrowdScratch *s, Body *b, int n, float dt) {
   }
   // Project relative normal velocities. The accumulated impulse is clamped
   // to avoid pulling separating bodies together. Leave tangential motion free.
+  const int pairs = s->pairs;
   for (int pass = 1; pass < 4; pass++)
-    for (int i = 0; i < s->pairs; i++)
+    for (int i = 0; i < pairs; i++)
       project(&s->contacts[i], s->motion);
   for (int i = 0; i < n; i++)
     b[i].v = (Vec){s->motion[i][0], s->motion[i][1], s->motion[i][2]};

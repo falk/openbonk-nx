@@ -2,18 +2,44 @@
 #include "wall_cache.h"
 static struct {
   int id, climbing, flags;
+  int next_check;
+  const float *time;
+  unsigned verified;
   float (*original)(void *, const void *);
   WallProbe probes[1024];
   uint32_t tick;
 #ifdef SD_LOG
   uint64_t elapsed;
-  unsigned hits, checks, misses;
+  unsigned hits, checks, misses, cooldowns;
 #endif
 } wall;
 
 #define GET(type, obj, off) (*(type *)((char *)(obj) + (off)))
 static float climb_check(void *self, const void *info) {
-  void *e = ref(self, ai.owner), *data = ref(e, ai.data);
+  void *e = ref(self, ai.owner);
+  // Both games return zero here. Stock still casts for active climbers,
+  // even before the deadline. Keep those and all due checks on the old path.
+  if (running && !ai.failed && e && wall.time && !GET(bool, self, wall.climbing) &&
+      GET(float, self, wall.next_check) > *wall.time) {
+    // A positive probe needs the usual eligibility checks and invalidation,
+    // including when two enemies share a slot.
+    if (!owned || wall.probes[GET(uint32_t, e, wall.id) % 1024].velocity == 0) {
+      if (wall.verified < 256) {
+        float deadline = GET(float, self, wall.next_check);
+        float result = wall.original(self, info);
+        if (result != 0 || GET(bool, self, wall.climbing) || GET(float, self, wall.next_check) != deadline)
+          wall.time = NULL;
+        else
+          wall.verified++;
+        return result;
+      }
+#ifdef SD_LOG
+      wall.cooldowns++;
+#endif
+      return 0;
+    }
+  }
+  void *data = ref(e, ai.data);
   if (!running || !owned || ai.failed || !e || !data || GET(int, self, ai.state) ||
       GET(int, e, ai.estate) || GET(int, e, wall.flags) || !GET(bool, data, ai.flying) ||
       GET(bool, data, ai.retreat) || GET(float, data, ai.range) > 0)
@@ -72,7 +98,7 @@ static float climb(void *self, const void *info) {
 #endif
   return result;
 }
-static bool setup_wall(void *movement, void *enemy, void *mi) {
+static bool setup_wall(void *movement, void *enemy, void *time, void *mi) {
   wall.id = member(enemy, "<id>k__BackingField");
   wall.flags = member(enemy, "enemyFlag");
   wall.climbing = member(movement, "isClimbing");
@@ -82,6 +108,14 @@ static bool setup_wall(void *movement, void *enemy, void *mi) {
   memcpy(&pc, mi, sizeof pc);
   if (pc - g_il2cpp->base >= g_il2cpp->text_size || (pc & 3))
     return false;
+  // The static clock advances on Update, independently of physics ticks.
+  // If either field is unavailable the existing wall hook still works.
+  wall.next_check = member(movement, "nextClimbCheckTime");
+  void *(*statics)(void *) = (void *)so_sym(g_il2cpp, "il2cpp_class_get_static_field_data");
+  const char *base = statics ? statics(time) : NULL;
+  int offset = api.offset(ai.time);
+  if (base && offset >= 0 && offset <= 4096 && !(offset & 3) && wall.next_check && !(wall.next_check & 3))
+    wall.time = (const float *)(base + offset);
   wall.original = (void *)hook_arm64_replace(pc, (uintptr_t)climb);
   return wall.original != NULL;
 }

@@ -1,0 +1,241 @@
+--- a/tools/build_vkdk.sh
++++ b/tools/build_vkdk.sh
+@@ -6,6 +6,6 @@
+ HERE=$(cd "$(dirname "$0")/.." && pwd)
+ export DEVKITPRO=${DEVKITPRO:-/opt/devkitpro}
+ cmake -S "$HERE/vkdk" -B "$HERE/build_vkdk" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$DEVKITPRO/cmake/Switch.cmake" \
+-  -DCMAKE_BUILD_TYPE=Release \
++  -DCMAKE_BUILD_TYPE=Release -DVKDK_STATS="${VKDK_STATS:-OFF}" \
+   -DCMAKE_CXX_FLAGS="-march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -ftls-model=local-exec -ffunction-sections -fdata-sections -D__SWITCH__"
+ ninja -C "$HERE/build_vkdk" vkdk
+--- a/vkdk/CMakeLists.txt
++++ b/vkdk/CMakeLists.txt
+@@ -38,6 +38,8 @@
+ # deko3d.h: libnx's; SPIRV-Cross: compiled here
+ target_include_directories(vkdk PRIVATE src)
+ target_compile_definitions(vkdk PUBLIC VK_USE_64_BIT_PTR_DEFINES=1)
++option(VKDK_STATS "Collect frame counters, wait times and submission GPU timestamps" OFF)
++target_compile_definitions(vkdk PRIVATE VKDK_STATS=$<BOOL:${VKDK_STATS}>)
+ set_target_properties(vkdk PROPERTIES CXX_STANDARD 17 CXX_EXTENSIONS ON)
+ target_compile_options(vkdk PRIVATE -O2 -Wall -Wno-unused-function -ffunction-sections -fdata-sections)
+ target_include_directories(vkdk PRIVATE ${DEVKITPRO}/portlibs/switch/include)
+--- a/vkdk/include/vkdk.h
++++ b/vkdk/include/vkdk.h
+@@ -92,6 +92,8 @@
+ // thread, with the swapchain's size: the console overlays' frame counter (SaltyNX) and the like.
+ void vkdkSetPresentHook(void (*fn)(uint32_t width, uint32_t height));
+
++// These three functions require VKDK_STATS. Leave them undefined in quiet builds
++// so a new consumer (e.g. dynamic resolution) cannot silently read zeroes.
+ typedef struct VkdkStats {
+   uint64_t draws, dispatches, pipeline_binds, state_binds, texture_binds, ubo_binds, barriers, submits;
+   uint64_t variants_compiled, variants_loaded, variant_compile_ns;
+--- a/vkdk/src/vkdk_internal.h
++++ b/vkdk/src/vkdk_internal.h
+@@ -35,9 +35,11 @@
+ #include "vkdk.h"
+
+ namespace vkdk {
++#if VKDK_STATS
+ extern std::atomic<uint64_t> g_fenceWaitNs, g_acquireNs;  // time waited (vkdkTakeStats)
+ extern std::atomic<uint64_t> g_fenceWaitTotalNs;  // the same, never reset (vkdkFenceWaitTotalNs)
+ extern std::atomic<uint64_t> g_gpuBusyNs;
++#endif
+ // vkdkDrawCensus: frames still to count (0 = off); CensusDraw notes one draw of cb, CensusFrameEnd closes a frame
+ extern std::atomic<int> g_censusFrames;
+ void CensusDraw(VkCommandBuffer cb, uint32_t instances);
+@@ -200,6 +202,7 @@
+   DkMemBlock prologueMem = nullptr;
+   DkCmdList prologue = 0;
+   std::mutex mutex;
++#if VKDK_STATS
+   // The GPU's time on each submission (sdt_nx's dynamic resolution): a timestamp report before its work and one
+   // after, into slot i of stampData (16-byte reports, the time at +8); read back once both are written (QueueSubmit
+   // harvests them), the busy time added up (vkdkGpuBusyTotalNs). The begin report is written when the work before it
+@@ -210,6 +213,7 @@
+   DkCmdList stampBegin[kStampSlots] = {}, stampEnd[kStampSlots] = {};
+   bool stampUsed[kStampSlots] = {};
+   uint32_t stampNext = 0;
++#endif
+ };
+
+ struct VkDevice_T {
+--- a/vkdk/src/vkdk_cmd.cpp
++++ b/vkdk/src/vkdk_cmd.cpp
+@@ -30,8 +30,11 @@
+ // Drawn copies, image copies left to the copy engine, barriers made Primitives instead of Full (log only).
+ std::atomic<uint64_t> g_drawnCopies{0}, g_engineImageCopies{0}, g_leanBarriers{0}, g_volumeCopies{0};
+
++// Copy diagnostics have their own log consumer, independent of vkdkTakeStats.
++template <bool enabled = VKDK_STATS>
+ inline void Bump(std::atomic<uint64_t>& c, uint64_t n = 1) {
+-  c.store(c.load(std::memory_order_relaxed) + n, std::memory_order_relaxed);
++  if constexpr (enabled)
++    c.store(c.load(std::memory_order_relaxed) + n, std::memory_order_relaxed);
+ }
+
+ uint32_t FloatBits(float f) {
+@@ -113,7 +116,7 @@
+     if (!fullBarriers && mode == DkBarrier_Full && cb->pendingLean < DkBarrier_Full && !cb->copyEngineSince &&
+         !copyEngine) {
+       mode = cb->pendingLean;
+-      Bump(g_leanBarriers);
++      Bump<true>(g_leanBarriers);
+     }
+     dkCmdBufBarrier(cb->cmd, mode, cb->pendingInvalidate);
+     if (mode == DkBarrier_Full) {
+@@ -1261,7 +1264,7 @@
+ static bool DrawnCopy(VkCommandBuffer cb, VkImage src, VkImage dst, const VkImageCopy& r) {
+   VkDevice d = cb->device;
+   if (const char* why = DrawnCopyRefusal(d, src, dst, r)) {
+-    Bump(g_engineImageCopies);
++    Bump<true>(g_engineImageCopies);
+     CountEngineCopy(why, src, dst, r);
+     return false;
+   }
+@@ -1623,6 +1626,7 @@
+ // ---- queue
+
+
++#if VKDK_STATS
+ // the reports written since the last call: their times added up, their slots free again (q->mutex held)
+ static void HarvestStamps(VkQueue q) {
+   if (!q->stampData) {
+@@ -1649,12 +1653,15 @@
+     g_gpuBusyNs.fetch_add(ticks * 625 / 384, std::memory_order_relaxed);
+   }
+ }
++#endif
+
+ static VKAPI_ATTR VkResult VKAPI_CALL QueueSubmit(VkQueue q, uint32_t count, const VkSubmitInfo* submits,
+                                                   VkFence fence) {
+   VKDK_TRACE("QueueSubmit");
+   std::lock_guard<std::mutex> lock(q->mutex);
++#if VKDK_STATS
+   HarvestStamps(q);
++#endif
+   for (uint32_t s = 0; s < count; ++s) {
+     const VkSubmitInfo& si = submits[s];
+     for (uint32_t i = 0; i < si.waitSemaphoreCount; ++i) {
+@@ -1667,12 +1674,14 @@
+     // sdt_nx diagnostics (sdmc:/switch/sdt_nx/vkdk_nosubmit): no command buffer reaches the GPU (fences still
+     // signal), to tell GPU writes from CPU ones when memory is found overwritten.
+     static const bool noSubmit = DebugSwitch("vkdk_nosubmit", false);
++#if VKDK_STATS
+     // (a slot still waiting for its reports is skipped: this submission goes untimed)
+     const uint32_t slot = q->stampNext;
+     const bool stamp = si.commandBufferCount && !noSubmit && q->stampBuf && !q->stampUsed[slot];
+     if (stamp) {
+       dkQueueSubmitCommands(q->dk, q->stampBegin[slot]);
+     }
++#endif
+     if (si.commandBufferCount && !noSubmit) {
+       dkQueueSubmitCommands(q->dk, q->prologue);
+     }
+@@ -1682,11 +1691,13 @@
+         dkQueueSubmitCommands(q->dk, cb->list);
+       }
+     }
++#if VKDK_STATS
+     if (stamp) {
+       dkQueueSubmitCommands(q->dk, q->stampEnd[slot]);
+       q->stampUsed[slot] = true;
+       q->stampNext = (slot + 1) % VkQueue_T::kStampSlots;
+     }
++#endif
+     // Signal semaphores: one queue orders everything after this already.
+   }
+   if (fence) {
+@@ -1989,8 +2000,10 @@
+ }  // namespace vkdk
+
+ namespace vkdk {
++#if VKDK_STATS
+ std::atomic<uint64_t> g_fenceWaitNs{0}, g_acquireNs{0}, g_fenceWaitTotalNs{0};
+ std::atomic<uint64_t> g_gpuBusyNs{0};  // the GPU's busy time (VkQueue_T::stamp*), ns in all
++#endif
+
+ // ---- the draw census (vkdkDrawCensus): draws per render pass over a few frames, logged at the end
+ std::atomic<int> g_censusFrames{0};
+@@ -2052,6 +2065,7 @@
+   vkdk::g_censusFrames.store(frames, std::memory_order_relaxed);
+ }
+
++#if VKDK_STATS
+ extern "C" void vkdkTakeStats(VkdkStats* out) {
+   auto take = [](std::atomic<uint64_t>& c) { return c.exchange(0, std::memory_order_relaxed); };
+   memset(out, 0, sizeof(*out));
+@@ -2075,6 +2089,7 @@
+ extern "C" uint64_t vkdkGpuBusyTotalNs(void) {
+   return vkdk::g_gpuBusyNs.load(std::memory_order_relaxed);
+ }
++#endif
+
+ extern "C" void vkdkSetCopyPaths(bool drawn, bool volume) {
+   vkdk::g_drawnCopiesOn = drawn;
+--- a/vkdk/src/vkdk_core.cpp
++++ b/vkdk/src/vkdk_core.cpp
+@@ -804,6 +804,7 @@
+   dkCmdBufBindSamplerDescriptorSet(d->queue.prologueBuf, d->samplerGpu, kSamplerDescriptors);
+   d->queue.prologue = dkCmdBufFinishList(d->queue.prologueBuf);
+
++#if VKDK_STATS
+   // The GPU-time reports (VkQueue_T::stamp*): a list per slot for before a submission's work and one for after.
+   d->queue.stampData = d->MakeBlock(DK_MEMBLOCK_ALIGNMENT, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached,
+                                     "gpu time reports");
+@@ -821,6 +822,7 @@
+       d->queue.stampEnd[i] = dkCmdBufFinishList(d->queue.stampBuf);
+     }
+   }
++#endif
+
+   d->shaders = new ShaderCache(d);
+   ApplyPendingCachePath(d);
+@@ -842,11 +844,13 @@
+     dkCmdBufDestroy(d->queue.prologueBuf);
+   }
+   d->DestroyBlock(d->queue.prologueMem);
++#if VKDK_STATS
+   if (d->queue.stampBuf) {
+     dkCmdBufDestroy(d->queue.stampBuf);
+   }
+   d->DestroyBlock(d->queue.stampMem);
+   d->DestroyBlock(d->queue.stampData);
++#endif
+   dkQueueDestroy(d->queue.dk);
+   for (auto& c : d->codeBlocks) {
+     d->DestroyBlock(c.first);
+@@ -1489,13 +1493,17 @@
+     // Not submitted: Vulkan waits for a submission that will signal it; nothing here ever would.
+     return timeout_ns == 0 ? VK_NOT_READY : VK_TIMEOUT;
+   }
++#if VKDK_STATS
+   const uint64_t t0 = armTicksToNs(armGetSystemTick());
++#endif
+   const DkResult r = dkFenceWait(&f->fence, timeout_ns);
++#if VKDK_STATS
+   if (timeout_ns != 0) {
+     const uint64_t waited = armTicksToNs(armGetSystemTick()) - t0;
+     g_fenceWaitNs.fetch_add(waited, std::memory_order_relaxed);
+     g_fenceWaitTotalNs.fetch_add(waited, std::memory_order_relaxed);
+   }
++#endif
+   if (r == DkResult_Success) {
+     f->state.store(2, std::memory_order_release);
+     return VK_SUCCESS;
+--- a/vkdk/src/vkdk_wsi.cpp
++++ b/vkdk/src/vkdk_wsi.cpp
+@@ -239,9 +239,13 @@
+   // and to the fence.
+   int slot = 0;
+   DkFence ready;
++#if VKDK_STATS
+   const uint64_t t0 = armTicksToNs(armGetSystemTick());
++#endif
+   dkSwapchainAcquireImage(sc->dk, &slot, &ready);
++#if VKDK_STATS
+   g_acquireNs.fetch_add(armTicksToNs(armGetSystemTick()) - t0, std::memory_order_relaxed);
++#endif
+   if (sem) {
+     sem->fence = ready;
+     sem->pending = true;

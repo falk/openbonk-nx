@@ -95,6 +95,19 @@ static int tests(void) {
       CHECK(bodies[i + 1].p.x - bodies[i].p.x > .999f);
     }
   }
+  // Equal sweep bounds keep their original index order, even when a
+  // new body moves past one or more full blocks of eight indices.
+  for (int n = 7; n <= 33; n++) {
+    for (int i = 0; i < n; i++)
+      bodies[i] = copy[i] = body((float)((n - i) / 3), 0, 0);
+    CHECK(crowd_step(&scratch, bodies, n, .02f));
+    CHECK(scalar_step(&reference, copy, n, .02f));
+    for (int i = 0; i < n; i++) {
+      CHECK(scratch.order[i] == reference.order[i]);
+      if (i && scratch.min_x[i] == scratch.min_x[i - 1])
+        CHECK(scratch.order[i - 1] < scratch.order[i]);
+    }
+  }
   for (int n = 0; n <= CROWD_MAX; n += n < 30 ? 1 : 10) {
     for (int i = 0; i < n; i++) {
       Body a = body((i * 41 % 47) * .44f, (i * 7 % 11) * .4f, (i % 17) - 8);
@@ -105,9 +118,11 @@ static int tests(void) {
     }
     CHECK(crowd_step(&scratch, bodies, n, .02f));
     CHECK(scalar_step(&reference, copy, n, .02f));
-    CHECK(scratch.pairs == reference.pairs);
-    for (int i = 0; i < n; i++)
+    CHECK(scratch.pairs == reference.pairs && scratch.tested == reference.tested);
+    for (int i = 0; i < n; i++) {
+      CHECK(scratch.order[i] == reference.order[i]);
       CHECK(bodies[i].v.x == copy[i].v.x && bodies[i].v.y == copy[i].v.y && bodies[i].v.z == copy[i].v.z);
+    }
     if (n >= 10) {
       int got[CROWD_MAX];
       int q = crowd_sphere_query(&scratch, n, 5.0f, 1.0f, 3.0f, 4.0f, got, CROWD_MAX);

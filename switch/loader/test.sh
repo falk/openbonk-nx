@@ -18,11 +18,15 @@ for mode in Release Debug Profile; do
         exit 1
     fi
 done
+python3 -B test_apk_directory.py "$tmp/loader/source" "$tmp"
 python3 -B -m unittest discover
 bash test_crowd.sh
-for name in dispatch particles visibility wake stock_quads; do
+for name in dispatch particles particle_fields visibility wake stock_quads wall; do
     cc -O2 -I"$tmp/loader/source" "test_$name.c" -pthread -lm -o "$tmp/$name"
     timeout 90 "$tmp/$name"
 done
+cc -O2 -DSD_LOG -DWALL_COMPARE test_wall.c -lm -o "$tmp/wall_compare"
+"$tmp/wall_compare"
 c++ -std=c++20 -O2 -I"$DEVKITPRO/libnx/include" test_bindings.cpp -o "$tmp/bindings"
 "$tmp/bindings"
+bash test_vkdk_stats.sh "$tmp/loader"

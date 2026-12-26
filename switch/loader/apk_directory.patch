@@ -1,0 +1,87 @@
+--- a/source/apk.c
++++ b/source/apk.c
+@@ -139,7 +139,7 @@
+   if (strcmp(got, want) != 0)
+     return 0;
+   for (int i = 0; i < apkfile_count(); i++) {
+-    const ApkEntry *e = apkfile_entry_at(i);
++    const ApkEntry *e = apkfile_entry_dir(i);
+     if (!e || !is_wanted_lib(e->name))
+       continue;
+     char lp[600];
+@@ -154,16 +154,25 @@
+ static int extract_libs(void) {
+   uint64_t total = 0;
+   for (int i = 0; i < apkfile_count(); i++) {
+-    const ApkEntry *e = apkfile_entry_at(i);
+-    if (e && is_wanted_lib(e->name))
+-      total += e->usize;
++    const ApkEntry *e = apkfile_entry_dir(i);
++    if (!e || !is_wanted_lib(e->name))
++      continue;
++    // Resolve only libraries. A local header read can fetch a whole 256 KiB
++    // block. Validate all of them before replacing any cached library.
++    if (!apkfile_entry_at(i))
++      return -1;
++    total += e->usize;
+   }
+   Prog pr = { 0, total, "" };
+   char label[160];
+   for (int i = 0; i < apkfile_count(); i++) {
+-    const ApkEntry *e = apkfile_entry_at(i);
++    const ApkEntry *e = apkfile_entry_dir(i);
+     if (!e || !is_wanted_lib(e->name))
+       continue;
++    // Request the data offset explicitly. The first pass cached it.
++    e = apkfile_entry_at(i);
++    if (!e)
++      return -1;
+     const char *base = e->name + strlen(LIB_DIR);
+     snprintf(label, sizeof label, "Extracting %s", base);
+     pr.label = label;
+--- a/source/android_ndk.c
++++ b/source/android_ndk.c
+@@ -325,7 +325,7 @@
+     return NULL;
+   const size_t pl = strlen(d->prefix);
+   while (d->idx < apkfile_count()) {
+-    const ApkEntry *e = apkfile_entry_at(d->idx++);
++    const ApkEntry *e = apkfile_entry_dir(d->idx++);
+     if (!e || strncmp(e->name, d->prefix, pl) != 0)
+       continue;
+     const char *rest = e->name + pl;
+--- a/source/media_ndk.c
++++ b/source/media_ndk.c
+@@ -391,11 +391,17 @@
+   return r;
+ }
+
+-// The APK entry holding byte off of the APK (NULL: none)
+-static const char *apk_entry_at(int64_t off) {
++// Only the resource archive needs special handling. Check its name before
++// reading any local headers to get the exact byte range.
++static const char *resource_entry_at(int64_t off) {
++  if (off < 0)
++    return NULL;
+   for (int i = 0, n = apkfile_count(); i < n; i++) {
+-    const ApkEntry *e = apkfile_entry_at(i);
+-    if (e && (int64_t)e->data_off <= off && off < (int64_t)(e->data_off + e->csize))
++    const ApkEntry *e = apkfile_entry_dir(i);
++    if (!e || !strstr(e->name, "Data/resources.resource"))
++      continue;
++    e = apkfile_entry_at(i);
++    if (e && (uint64_t)off >= e->data_off && (uint64_t)off - e->data_off < e->csize)
+       return e->name;
+   }
+   return NULL;
+@@ -406,8 +412,8 @@
+     return AMEDIA_ERROR_INVALID_PARAMETER;
+   // Resources/ videos: the game's splash, Apple Arcade's logo in every screen shape. Not on a Switch: refused,
+   // and the game goes on as when a video fails (Project Dream's loader finishes it, gp_video_error)
+-  const char *entry = apk_entry_at(offset);
+-  if (entry && strstr(entry, "Data/resources.resource")) {
++  const char *entry = resource_entry_at(offset);
++  if (entry) {
+     log_printf("[video] %s: the Apple Arcade splash, skipped", entry);
+     return AMEDIA_ERROR_UNSUPPORTED;
+   }

@@ -53,6 +53,26 @@ static void update(float scale, float dt, void **s, size_t n) {
 static void still(float scale, float dt, void **s, size_t n) {
   assert(scale == 1 && dt == -1 && s == (void **)sys && n == N);
 }
+// Compare the entire sequence with the former two-pass scheduler. Unity
+// must see the same order within each priority group, including emitters.
+static void check_order(void **systems, size_t count) {
+  void *order[MOST_SYSTEMS];
+  for (int half = 0; half < 2; half++) {
+    size_t n = particle_order(systems, count, half, order);
+    size_t k = 0;
+    for (int wait = 1; wait >= 0; wait--)
+      for (size_t i = 0; i < count; i++) {
+        System *s = systems[i];
+        uintptr_t p = (uintptr_t)s;
+        int group = s->state[STATE_IS_CHILD] || s->modules[CHILDREN_ON] ? 0 : (p >> 5 ^ p >> 8 ^ p >> 11) & 1;
+        if (group == half && must_wait(s) == wait) {
+          assert(k < n && order[k] == s);
+          k++;
+        }
+      }
+    assert(k == n);
+  }
+}
 int main(void) {
   srand(7);
   for (int i = 0; i < N; i++) {
@@ -73,6 +93,19 @@ int main(void) {
     sys[i + 5]->emits[0] = sys[i + 8];
     sys[i]->modules[CHILDREN_ON] = sys[i + 7]->modules[CHILDREN_ON] = sys[i + 5]->modules[CHILDREN_ON] = 1;
   }
+  check_order((void **)sys, 0);
+  for (int i = 0; i < N; i++)
+    mark(sys[i]);
+  check_order((void **)sys, N);
+  void *full[MOST_SYSTEMS];
+  for (size_t i = 0; i < MOST_SYSTEMS; i++)
+    full[i] = sys[(i * 13) % N];
+  check_order(full, MOST_SYSTEMS);
+  for (size_t i = 0; i < MOST_SYSTEMS; i++)
+    full[i] = sys[5]; // emitted, no collision, all in the deferred group
+  check_order(full, MOST_SYSTEMS);
+  for (int i = 0; i < N; i++)
+    sys[i]->state[STATE_IS_CHILD] = 0;
   ParticleTurns t = {0};
   double total = 0;
   int per_frame[2] = {0};

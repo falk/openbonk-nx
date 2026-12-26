@@ -38,10 +38,11 @@ static inline const char *part(const void *system, int offset) {
 // A system updates the ones it emits, and Unity recognises those only when both are in
 // the same call. So all of them share a half.
 static inline int half_of(const void *system) {
-  if (part(system, SYSTEM_STATE)[STATE_IS_CHILD] || part(system, SYSTEM_MODULES)[CHILDREN_ON])
-    return 0;
   uintptr_t p = (uintptr_t)system;
-  return (p >> 5 ^ p >> 8 ^ p >> 11) & 1;
+  // Parents and children always go in half zero. Only check the flags if
+  // the address would otherwise put this system in half one.
+  return ((p >> 5 ^ p >> 8 ^ p >> 11) & 1) && !part(system, SYSTEM_STATE)[STATE_IS_CHILD] &&
+         !part(system, SYSTEM_MODULES)[CHILDREN_ON];
 }
 static inline bool must_wait(const void *system) {
   const char *m = part(system, SYSTEM_MODULES);
@@ -54,6 +55,25 @@ typedef struct {
   float owed[2]; // time each half has not been updated for
   int turn;
 } ParticleTurns;
+
+// Stable partition in one scan. Recheck after each Unity call, since the
+// first half can change which systems are marked as children.
+static inline size_t particle_order(void **systems, size_t count, int half, void **order) {
+  static void *later[MOST_SYSTEMS];
+  size_t first = 0, rest = 0;
+  for (size_t i = 0; i < count; i++) {
+    void *system = systems[i];
+    if (half_of(system) != half)
+      continue;
+    if (must_wait(system))
+      order[first++] = system;
+    else
+      later[rest++] = system;
+  }
+  if (rest)
+    memcpy(order + first, later, rest * sizeof *later);
+  return first + rest;
+}
 
 // Replaces one per-frame update. now is the frame's time, zero while time stands still.
 static inline void update_in_turns(ParticleTurns *t, ParticleUpdate update, ParticleMark mark, float scale, float dt,
@@ -80,11 +100,7 @@ static inline void update_in_turns(ParticleTurns *t, ParticleUpdate update, Part
   for (int half = 0; half < 2; half++) {
     if (half != t->turn && !all)
       continue;
-    size_t n = 0;
-    for (int wait = 1; wait >= 0; wait--)
-      for (size_t i = 0; i < count; i++)
-        if (half_of(systems[i]) == half && must_wait(systems[i]) == wait)
-          order[n++] = systems[i];
+    size_t n = particle_order(systems, count, half, order);
     if (n)
       update(scale * t->owed[half] / now, dt, order, n);
     t->owed[half] = 0;

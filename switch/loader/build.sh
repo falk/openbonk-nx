@@ -3,7 +3,8 @@
 set -euo pipefail
 mode=${1:-Release}
 case "$mode" in
-    Debug|Profile|Release) ;;
+    Debug|Profile) vkdk_stats=ON ;;
+    Release) vkdk_stats=OFF ;;
     *) echo "Use Debug, Profile or Release" >&2; exit 2 ;;
 esac
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -18,7 +19,9 @@ xxd -i grass.dksh | sed 's/^unsigned/static const unsigned/' >vkdk/src/openbonk_
 cp "$root/switch/loader/cpu_sample.c" source/
 cp "$root/switch/loader/visibility.c" "$root/switch/loader/"{particles.c,particles_core.h,lean.c,dispatch.c,dispatch_core.h,engine_scan.h,wake.c,wake.h,menu_gc.c,anim.c} source/
 cp "$root/switch/loader/draw_bindings.hpp" vkdk/src/
-sh tools/build_local.sh
+# vkdk uses CMake Release in every loader mode. Set its statistics option
+# explicitly on each configure so a reused build directory switches too.
+VKDK_STATS="$vkdk_stats" sh tools/build_local.sh
 make clean MODE="$mode"
 make -j4 MODE="$mode"
 echo "$src/openbonk-unity.nro"

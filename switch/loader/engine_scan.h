@@ -47,19 +47,25 @@ static inline bool find_particle_update(EngineText t, size_t *at) {
 // What particles_core.h relies on. The code after the update must read the collision
 // and trigger switches, the emitted-by-another flag and the emits-others switch at the
 // offsets it uses. mark is the function that sets that flag.
-static inline bool find_particle_fields(EngineText t, size_t update, size_t *mark) {
+static inline bool particle_fields_in_range(EngineText t, size_t update, size_t words, size_t *mark) {
   static const uint32_t trigger[] = {0xf9402308, 0x52823c09, 0x38696909},
                         collision[] = {0x397f2109, 0x34fffe49, 0xb94fcd08, 0x7100051f},
                         child[] = {0xf9401f08, 0xaa1703e1, 0x3900811f},
                         children[] = {0x52824509, 0xf81f83a8, 0xf9402008, 0x38696909},
                         marking[] = {0xaa1403f7, 0xf84086a0, ANY_CALL, 0xf10006f7, 0x54ffffa1};
   size_t at, call;
-#define ONE(sig, out) (scan_code(t, update, update + 0x1200, sig, sizeof sig / 4, out, 1) == 1)
+#define ONE(sig, out) (scan_code(t, update, update + words, sig, sizeof sig / 4, out, 1) == 1)
   if (!ONE(trigger, &at) || !ONE(collision, &at) || !ONE(child, &at) || !ONE(marking, &call) || !ONE(children, &at))
     return false;
 #undef ONE
   *mark = call_target(t.code, call + 2);
   return *mark < at && at < *mark + 16; // it begins with the emits-others switch
+}
+static inline bool find_particle_fields(EngineText t, size_t update, size_t *mark) {
+  // Stock puts three field reads farther from the update. Keep the short
+  // range first: tuned engines have another trigger read beyond it.
+  return particle_fields_in_range(t, update, 0x1200, mark) ||
+         particle_fields_in_range(t, update, 0x1800, mark);
 }
 
 typedef struct {

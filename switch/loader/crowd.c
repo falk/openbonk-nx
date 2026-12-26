@@ -229,9 +229,10 @@ static void fixed(void *manager, const void *info) {
     REPORT("[pursuit] checked=%u debuffed=%u native=%u fallback=%u failed=%u\n", ai.checked, ai.checked_debuffs, ai.hits, ai.skipped,
            ai.failed);
     REPORT("[crowd] active=%d pairs=%llu ms=%.3f\n", active, pairs / 50, total_ns / 5e7);
-    REPORT("[wall] ms=%.3f reused=%u checked=%u different=%u\n", armTicksToNs(wall.elapsed) / 5e7,
-           wall.hits, wall.checks, wall.misses);
-    wall.elapsed = wall.hits = wall.checks = wall.misses = 0;
+    REPORT("[wall] ms=%.3f reused=%u checked=%u different=%u cooldowns=%u verified=%u enabled=%d\n",
+           armTicksToNs(wall.elapsed) / 5e7, wall.hits, wall.checks, wall.misses, wall.cooldowns,
+           wall.verified, !!wall.time);
+    wall.elapsed = wall.hits = wall.checks = wall.misses = wall.cooldowns = 0;
     char cpu[512];
     pthr_cpu_report(cpu, sizeof cpu, 6);
     REPORT("[fixed] manager_ms=%.3f solver_ms=%.3f bridge_ms=%.3f %s\n", manager_ns / 5e7,
@@ -321,7 +322,7 @@ static bool init(void) {
                        resolve("UnityEngine.Quaternion::LookRotation_Injected"));
     REPORT("[pursuit] installed=%d\n", ok);
     if (ok) {
-      bool hooked = setup_wall(mv, e, method(mv, "TryClimbWall", 0));
+      bool hooked = setup_wall(mv, e, t, method(mv, "TryClimbWall", 0));
       REPORT("[wall] installed=%d\n", hooked);
       (void)hooked;
     }

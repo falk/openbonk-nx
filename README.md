@@ -111,9 +111,9 @@ While a Slime, a Wisp or the scorpion miniboss is alive, the whole crowd uses Un
 
 ## Loader checks
 
-Run `bash switch/loader/test.sh` on Linux with devkitPro, GCC, Clang, LLD, Python 3, Git, Make, GNU patch and qemu-aarch64. The tests prepare the pinned loader in a temporary directory, check logging flags for all three build modes, and exercise the simulation, rendering and threading helpers. They need no game files or Unity licence. The first run fetches the loader source if the local cache is empty.
+Run `bash switch/loader/test.sh` on Linux with devkitPro (including devkitA64 and libnx), GCC, Clang, LLD, Python 3, Git, Make, GNU patch, zlib development headers and qemu-aarch64. The tests prepare the pinned loader in a temporary directory, check logging flags for all three build modes, and exercise APK extraction, physics, particles, rendering and threading. They need no game files or Unity licence. The first run fetches the loader source if the local cache is empty.
 
-Release keeps SD logging off. Debug and Profile enable it. See the [runtime patch research](docs/SWITCH_RUNTIME_PATCH.md) for why the two build paths remain separate.
+Release keeps SD logging and frame statistics off. Debug and Profile enable both. See the [shared loader measurements](docs/SHARED_LOADER_PERFORMANCE.md) for results on both builds and the [runtime patch research](docs/SWITCH_RUNTIME_PATCH.md) for why the two build paths remain separate.
 
 ## Credits
 
